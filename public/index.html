@@ -749,15 +749,20 @@ footer a:hover{color:var(--gn)}
 .ad-side{position:fixed;top:84px;z-index:3;width:var(--adw,160px);animation:up .3s ease}
 .ad-l{left:calc(50% - var(--wrap)/2 - 16px - var(--adw,160px))}
 .ad-r{right:calc(50% - var(--wrap)/2 - 16px - var(--adw,160px))}
-.ad-box{display:flex;justify-content:center;margin:0 auto;overflow:hidden;border-radius:14px;max-width:100%}
+.ad-box{display:flex;justify-content:center;align-items:center;margin:0 auto;overflow:hidden;border-radius:14px;max-width:100%;width:100%}
+.ad-box a.ad-img-link{display:block;width:100%;max-width:100%;line-height:0}
+.ad-box img.ad-img-fit{display:block;width:100%;height:auto;max-width:100%;object-fit:contain;border:0;border-radius:12px}
+.ad-side .ad-box img.ad-img-fit{width:100%;height:auto;max-height:calc(100dvh - 115px);object-fit:contain}
 .ad-mid{position:relative;z-index:1;margin:20px auto 0;max-width:100%;text-align:center}
+.ad-mid .ad-box{max-width:min(100%,var(--adw,728px))}
 .ad-ph{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:1px dashed var(--b2);border-radius:14px;background:var(--s1);color:var(--t2);font-size:.7rem;max-width:100%;text-align:center}
 .ad-ov{position:fixed;inset:0;z-index:900;background:rgba(0,0,0,.82);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px}
-.ad-modal{background:var(--s1);border:1px solid var(--b2);border-radius:24px;padding:14px;max-width:min(96vw,780px)}
+.ad-modal{background:var(--s1);border:1px solid var(--b2);border-radius:24px;padding:14px;max-width:min(94vw,760px)}
 .ad-mtop{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:.62rem;text-transform:uppercase;color:var(--t2)}
 .ad-x{font-size:.72rem;font-weight:700;padding:6px 14px;border-radius:var(--r2);border:none;background:var(--s2);color:var(--tx);cursor:pointer}
 .ad-x:not(:disabled):hover{background:var(--gn);color:#04120B}
-.ad-mbody{display:flex;justify-content:center;min-width:min(260px,80vw)}
+.ad-mbody{display:flex;justify-content:center;align-items:center;max-width:100%}
+.ad-mbody .ad-box img.ad-img-fit{width:auto;max-width:min(86vw,680px);max-height:70dvh;height:auto;object-fit:contain}
 .ad-mfoot{margin-top:8px;font-size:.64rem;color:var(--t2);text-align:center}
 
 .adm-ov{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.85);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:14px}
@@ -1538,21 +1543,66 @@ const SIDE_GAP=16;
 const adDims=s=>{const m=String((s&&s.size)||'').match(/^(\d+)x(\d+)$/);return m?[+m[1],+m[2]]:[300,250]};
 const slotOn=k=>{const s=ADS&&ADS.enabled&&ADS[k];return!!(s&&s.enabled&&(String(s.code||'').trim()||PREVIEW))};
 const sideFits=s=>{
-  const[w,h]=adDims(s);
+  const[w]=adDims(s);
   const pgW=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--wrap'))||540;
-  return innerWidth>=pgW+2*(w+SIDE_GAP)+24&&innerHeight>=h+110;
+  return innerWidth>=pgW+2*(w+SIDE_GAP)+24;
 };
+
+// Deteksi jika kode iklan adalah banner gambar murni (tanpa <script> / <iframe>)
+function parsePureImageAd(code){
+  if(/<(script|iframe|ins|object|embed)\b/i.test(code))return null;
+  const tpl=document.createElement('template');
+  tpl.innerHTML=code.trim();
+  const img=tpl.content.querySelector('img');
+  if(!img)return null;
+  const src=(img.getAttribute('src')||'').trim();
+  if(!/^(https?:\/\/|\/)/i.test(src))return null;
+  const a=tpl.content.querySelector('a');
+  const href=a?(a.getAttribute('href')||'').trim():'';
+  return{
+    src,
+    alt:img.getAttribute('alt')||'Iklan',
+    href:/^https?:\/\//i.test(href)?href:''
+  };
+}
 
 function mountAd(box,slot){
   box.innerHTML='';box._fit=null;
+  box.style.width='';box.style.height='';
   const[w,h]=adDims(slot);
   const code=String(slot.code||'').trim();
   if(!code){
     box.innerHTML=`<div class="ad-ph" style="width:${w}px;height:${h}px">Iklan ${esc(slot.size)}<small>Slot kosong — tempel kode iklan di panel admin</small></div>`;
     return;
   }
+
+  // 1. Jika banner gambar sendiri → render langsung mengikuti rasio asli gambar (0% terpotong)
+  const imgAd=parsePureImageAd(code);
+  if(imgAd){
+    const img=document.createElement('img');
+    img.className='ad-img-fit';
+    img.src=imgAd.src;
+    img.alt=imgAd.alt;
+    img.loading='lazy';
+    img.decoding='async';
+    if(imgAd.href){
+      const a=document.createElement('a');
+      a.className='ad-img-link';
+      a.href=imgAd.href;
+      a.target='_blank';
+      a.rel='sponsored noopener noreferrer';
+      a.appendChild(img);
+      box.appendChild(a);
+    }else{
+      box.appendChild(img);
+    }
+    return;
+  }
+
+  // 2. Jika mode inline (AdSense / script langsung)
   if(slot.mode==='inline'){
     const wrap=document.createElement('div');
+    wrap.style.maxWidth='100%';
     wrap.innerHTML=code;
     box.appendChild(wrap);
     wrap.querySelectorAll('script').forEach(old=>{
@@ -1563,12 +1613,14 @@ function mountAd(box,slot){
     });
     return;
   }
+
+  // 3. Mode safe iframe → auto-scale proporsional mengikuti lebar kontainer
   const f=document.createElement('iframe');
   f.setAttribute('sandbox','allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms');
   f.setAttribute('scrolling','no');f.setAttribute('title','Iklan');f.setAttribute('loading','lazy');
   f.width=w;f.height=h;
   f.style.cssText=`border:0;display:block;width:${w}px;height:${h}px;overflow:hidden;background:transparent`;
-  f.srcdoc=`<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}</style></head><body>${code}</body></html>`;
+  f.srcdoc=`<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;display:flex;align-items:center;justify-content:center}img{max-width:100%;height:auto;display:block;object-fit:contain}</style></head><body>${code}</body></html>`;
   box.appendChild(f);
   box._fit=()=>{
     const avail=(box.parentElement&&box.parentElement.clientWidth)||w;
