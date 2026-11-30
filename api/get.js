@@ -1,53 +1,86 @@
 // api/get.js — Serverless (Node, region sin1) — ORKESTRATOR ekstraksi
-// Browser HANYA memanggil endpoint ini (same-origin). Urutan provider (semuanya gratis):
-//   1. Spesifik : Terabox (worker), Doodstream (scrape langsung),
-//                 TikTok (tikwm → no-watermark HD), Twitter/X (fxtwitter, open source FixTweet)
-//   2. yt-dlp   : /api/extract (Python, open source, 1000+ situs)  ← mesin utama
-//   3. Cobalt   : opsional, aktif bila COBALT_API_URL di-set (open source, bisa self-host)
-// Setiap media dikembalikan dengan field `dl` = link proxy /api/dl (streaming, bypass CORS/Referer).
+// Urutan provider YouTube:
+//   1. yt-innertube : API internal YouTube (ANDROID_VR → IOS → TV_EMBEDDED), cepat & tanpa butuh cookies
+//   2. yt-dlp       : /api/extract (Python + QuickJS + cookies/proxy bila diset)
+//   3. yt-mirrors   : Fallback Piped / Invidious publik (stream ter-proxy, lolos blokir IP Vercel)
+//   4. cobalt       : Opsional, bila COBALT_API_URL di-set
 //
-// ENV (semua opsional):
-//   SIGN_SECRET        string acak panjang — mengunci /api/dl & /api/extract
-//   YTDLP_COOKIES_B64  cookies.txt (Netscape) base64 — dibaca extract.py (YouTube/IG yang minta login)
-//   YTDLP_PROXY        proxy untuk yt-dlp (mis. residential) — dibaca extract.py
-//   COBALT_API_URL     mis. https://cobalt.domainmu.com   (instance Cobalt)
-//   COBALT_API_KEY     API key Cobalt bila instance-nya butuh
-//   TERABOX_API        override endpoint worker Terabox
-//   RATE_LIMIT_PER_MIN        batas semua request /api/get per IP per menit (default 40)
-//   RATE_LIMIT_MISS_PER_MIN   batas request yang benar-benar menjalankan ekstraksi (default 15)
-//   CACHE_TTL                 lama cache hasil ekstraksi dalam detik (default 480 = 8 menit)
-//   BLOCKED_HOSTS             domain yang diblokir (pisahkan koma), mis. situs-pelanggar.com,contoh.net — untuk permintaan takedown/DMCA
-//   (opsional) KV_REST_API_URL + KV_REST_API_TOKEN  → Redis bersama untuk rate limit, cache, statistik
+// ENV opsional tambahan:
+//   PIPED_INSTANCES      daftar API Piped dipisah koma
+//   INVIDIOUS_INSTANCES  daftar API Invidious dipisah koma
+//   COBALT_API_URL       bisa 1 URL atau beberapa URL dipisah koma
 
 const crypto = require('crypto');
 const store = require('../lib/store');
 
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const SIGN_SECRET = process.env.SIGN_SECRET || '';
 const TERABOX_API = process.env.TERABOX_API || 'https://terabox-worker.robinkumarshakya103.workers.dev/api';
-const COBALT_API_URL = (process.env.COBALT_API_URL || '').replace(/\/$/, '');
+const COBALT_URLS = (process.env.COBALT_API_URL || '').split(',').map(s => s.trim().replace(/\/$/, '')).filter(Boolean);
 const COBALT_API_KEY = process.env.COBALT_API_KEY || '';
 
+const DEFAULT_PIPED = [
+  'https://api.piped.private.coffee',
+  'https://pipedapi.kavin.rocks',
+  'https://pipedapi.adminforge.de',
+  'https://pipedapi.drgns.space',
+];
+const DEFAULT_INVIDIOUS = [
+  'https://inv.nadeko.net',
+  'https://invidious.nerdvpn.de',
+  'https://invidious.f5.si',
+  'https://yewtu.be',
+];
+
+const PIPED_INSTANCES = (process.env.PIPED_INSTANCES ? process.env.PIPED_INSTANCES.split(',') : DEFAULT_PIPED)
+  .map(s => s.trim().replace(/\/$/, '')).filter(Boolean);
+const INVIDIOUS_INSTANCES = (process.env.INVIDIOUS_INSTANCES ? process.env.INVIDIOUS_INSTANCES.split(',') : DEFAULT_INVIDIOUS)
+  .map(s => s.trim().replace(/\/$/, '')).filter(Boolean);
+
+const YOUTUBE = ['youtube.com', 'youtu.be', 'music.youtube.com', 'm.youtube.com'];
 const TERABOX = ['terabox.com', 'terabox.app', '1024terabox.com', 'freeterabox.com', 'terabox.tech', 'teraboxapp.com', 'dubox.com', '4funbox.com', 'mirrobox.com', 'nephobox.com'];
 const DOOD = ['doodstream.com', 'dood.watch', 'dood.to', 'dood.so', 'dood.la', 'dood.ws', 'dood.sh', 'dood.pm', 'dood.wf', 'dood.cx', 'dood.li', 'dooood.com', 'doods.pro', 'ds2play.com', 'ds2video.com', 'd0o0d.com', 'do7go.com', 'd000d.com', 'd0000d.com'];
 const TIKTOK = ['tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'];
 const TWITTER = ['twitter.com', 'x.com', 'fxtwitter.com', 'vxtwitter.com', 'fixupx.com'];
 
-const VIDEO_EXT = ['mp4', 'webm', 'mkv', 'mov', 'm4v', 'flv', 'avi', 'ts', '3gp'];
 const AUDIO_EXT = ['mp3', 'm4a', 'aac', 'opus', 'ogg', 'flac', 'wav', 'weba'];
 const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
 
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
 const inList = (h, list) => list.some(d => h === d || h.endsWith('.' + d));
 
-// ---------- helpers ----------
+function fmtSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n <= 0) return '';
+  if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+  if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+  return Math.round(n / 1024) + ' KB';
+}
+
+function extractYtId(url) {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.replace(/^www\./, '').toLowerCase();
+    let id = '';
+    if (h === 'youtu.be') {
+      id = u.pathname.slice(1).split('/')[0];
+    } else if (inList(h, YOUTUBE)) {
+      if (u.pathname === '/watch') id = u.searchParams.get('v') || '';
+      else {
+        const m = u.pathname.match(/^\/(?:shorts|live|embed|v)\/([\w-]{11})/);
+        if (m) id = m[1];
+      }
+    }
+    return /^[\w-]{11}$/.test(id) ? id : null;
+  } catch { return null; }
+}
+
 function cleanUrl(raw) {
   const u = new URL(raw);
   ['mibextid', 'si', 'fbclid', 'igshid', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'feature'].forEach(k => u.searchParams.delete(k));
   return u.href;
 }
 
-// Resolve link share Facebook / fb.watch ke URL asli
 async function resolveShort(url) {
   const h = hostOf(url);
   const p = new URL(url).pathname;
@@ -55,7 +88,7 @@ async function resolveShort(url) {
     try {
       const r = await fetch(url, { redirect: 'follow', headers: { 'user-agent': UA }, signal: AbortSignal.timeout(8000) });
       if (r.url && r.url !== url && !/login/.test(r.url)) return r.url;
-    } catch { /* abaikan, pakai URL asli */ }
+    } catch {}
   }
   return url;
 }
@@ -70,7 +103,18 @@ function extFromUrl(url) {
     }
     const m = u.pathname.match(/\.([a-z0-9]{2,5})$/i);
     if (m) return m[1].toLowerCase();
-  } catch { /* ignore */ }
+  } catch {}
+  return '';
+}
+
+function extFromMime(mime) {
+  const m = String(mime || '').toLowerCase();
+  if (m.includes('mp4')) return m.startsWith('audio/') ? 'm4a' : 'mp4';
+  if (m.includes('webm')) return m.startsWith('audio/') ? 'webm' : 'webm';
+  if (m.includes('mpeg')) return 'mp3';
+  if (m.includes('ogg') || m.includes('opus')) return 'opus';
+  if (m.includes('aac')) return 'm4a';
+  if (m.includes('mpegurl')) return 'm3u8';
   return '';
 }
 
@@ -111,24 +155,338 @@ function sign(url, ref) {
 }
 
 function dlLink(m, title) {
-  if (['m3u8', 'mpd'].includes(m.extension)) return null; // playlist streaming, tidak bisa diproxy jadi file
+  if (['m3u8', 'mpd'].includes(m.extension)) return null;
   const p = new URLSearchParams({ url: m.url, name: buildName(title, m) });
   if (m.ref) p.set('ref', m.ref);
   if (SIGN_SECRET) p.set('sig', sign(m.url, m.ref));
   return '/api/dl?' + p.toString();
 }
 
-// ---------- providers ----------
+// =====================================================================
+// PROVIDER YOUTUBE BARU #1: Direct InnerTube (ANDROID_VR → IOS → TV)
+// =====================================================================
+const YT_CLIENTS = [
+  {
+    name: 'ANDROID_VR',
+    ua: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+    body: id => ({
+      videoId: id,
+      contentCheckOk: true,
+      racyCheckOk: true,
+      context: {
+        client: {
+          clientName: 'ANDROID_VR',
+          clientVersion: '1.60.19',
+          deviceMake: 'Oculus',
+          deviceModel: 'Quest 3',
+          osName: 'Android',
+          osVersion: '12L',
+          androidSdkVersion: 32,
+          hl: 'en',
+          gl: 'US',
+        },
+      },
+    }),
+  },
+  {
+    name: 'IOS',
+    ua: 'com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)',
+    body: id => ({
+      videoId: id,
+      contentCheckOk: true,
+      racyCheckOk: true,
+      context: {
+        client: {
+          clientName: 'IOS',
+          clientVersion: '19.45.4',
+          deviceMake: 'Apple',
+          deviceModel: 'iPhone16,2',
+          osName: 'iPhone',
+          osVersion: '18.1.0.22B83',
+          hl: 'en',
+          gl: 'US',
+        },
+      },
+    }),
+  },
+  {
+    name: 'TV_EMBEDDED',
+    ua: UA,
+    body: id => ({
+      videoId: id,
+      contentCheckOk: true,
+      racyCheckOk: true,
+      context: {
+        client: {
+          clientName: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+          clientVersion: '2.0',
+          hl: 'en',
+          gl: 'US',
+        },
+        thirdParty: { embedUrl: 'https://www.youtube.com/' },
+      },
+    }),
+  },
+];
+
+async function viaYtInnerTube(url, ctx) {
+  const id = extractYtId(url);
+  if (!id) throw new Error('ID video YouTube tidak valid');
+
+  const errs = [];
+  for (const c of YT_CLIENTS) {
+    try {
+      const r = await fetch('https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'user-agent': c.ua,
+          'accept-language': 'en-US,en;q=0.9',
+        },
+        body: JSON.stringify(c.body(id)),
+        signal: ctx.t(8500),
+      });
+      if (!r.ok) { errs.push(`${c.name}: HTTP ${r.status}`); continue; }
+      const j = await r.json();
+      const ps = j.playabilityStatus || {};
+      if (ps.status !== 'OK') {
+        errs.push(`${c.name}: ${ps.status || 'ERR'} (${ps.reason || 'blocked'})`);
+        continue;
+      }
+
+      const sd = j.streamingData || {};
+      const vd = j.videoDetails || {};
+      const medias = [];
+      const seen = new Set();
+
+      // 1. Format muxed (video + audio langsung)
+      for (const f of (sd.formats || [])) {
+        if (!f.url) continue;
+        const ext = extFromMime(f.mimeType) || 'mp4';
+        const q = f.qualityLabel || (f.height ? f.height + 'p' : '720p');
+        const key = `mux:${q}:${ext}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        medias.push({
+          url: f.url,
+          type: 'video',
+          extension: ext,
+          quality: q,
+          size: fmtSize(f.contentLength) || undefined,
+        });
+      }
+
+      // 2. Adaptive video-only (1080p / 1440p / 4K — ditandai "tanpa audio" agar tombol Gabung MP4 muncul)
+      const bestAdapt = new Map();
+      for (const f of (sd.adaptiveFormats || [])) {
+        if (!f.url) continue;
+        const mime = String(f.mimeType || '').toLowerCase();
+        if (mime.startsWith('video/')) {
+          const h = Number(f.height) || 0;
+          if (h < 480) continue;
+          const ext = extFromMime(mime) || 'mp4';
+          const q = f.qualityLabel || `${h}p`;
+          const key = `${h}:${ext}`;
+          const prev = bestAdapt.get(key);
+          // Prioritaskan avc1 (H.264) agar kompatibel penuh saat digabung di browser
+          const score = (mime.includes('avc1') ? 1e9 : 0) + (Number(f.bitrate) || 0);
+          if (!prev || score > prev.score) {
+            bestAdapt.set(key, {
+              score,
+              item: {
+                url: f.url,
+                type: 'video',
+                extension: ext,
+                quality: q,
+                size: [fmtSize(f.contentLength), 'tanpa audio'].filter(Boolean).join(' · '),
+              },
+            });
+          }
+        } else if (mime.startsWith('audio/')) {
+          const ext = extFromMime(mime) || 'm4a';
+          const kbps = f.bitrate ? Math.round(f.bitrate / 1000) + ' kbps' : 'Audio';
+          const key = `aud:${ext}:${kbps}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          medias.push({
+            url: f.url,
+            type: 'audio',
+            extension: ext,
+            quality: kbps,
+            size: fmtSize(f.contentLength) || undefined,
+          });
+        }
+      }
+      for (const v of bestAdapt.values()) medias.push(v.item);
+
+      // 3. HLS manifest cadangan jika hanya ada HLS
+      if (!medias.length && sd.hlsManifestUrl) {
+        medias.push({ url: sd.hlsManifestUrl, type: 'video', extension: 'm3u8', quality: 'HLS Best' });
+      }
+
+      if (!medias.length) {
+        errs.push(`${c.name}: format tanpa URL langsung`);
+        continue;
+      }
+
+      const thumbs = (vd.thumbnail && vd.thumbnail.thumbnails) || [];
+      const thumb = thumbs.length ? thumbs[thumbs.length - 1].url : `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+      return {
+        title: vd.title || 'YouTube Video',
+        thumbnail: thumb,
+        source: `YouTube (${c.name})`,
+        author: vd.author || 'YouTube',
+        medias,
+      };
+    } catch (e) {
+      errs.push(`${c.name}: ${e.message}`);
+    }
+  }
+  const err = new Error(errs.join(' ; ') || 'InnerTube diblokir');
+  err.kind = 'bot_check';
+  throw err;
+}
+
+// =====================================================================
+// PROVIDER YOUTUBE BARU #2: Piped & Invidious Mirrors (Proxy Streams)
+// =====================================================================
+async function fetchPipedOne(base, id, ctx) {
+  const r = await fetch(`${base}/streams/${id}`, {
+    headers: { accept: 'application/json', 'user-agent': UA },
+    signal: ctx.t(6500),
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const j = await r.json();
+  if (j.error || !j.title) throw new Error(j.error || 'kosong');
+  const medias = [];
+  const seen = new Set();
+
+  for (const s of (j.videoStreams || [])) {
+    if (!s.url || !/^https?:\/\//i.test(s.url)) continue;
+    const ext = extFromMime(s.mimeType) || String(s.format || 'mp4').toLowerCase().replace('mpeg_4', 'mp4');
+    const q = s.quality || (s.height ? s.height + 'p' : 'HD');
+    const key = `v:${q}:${ext}:${s.videoOnly ? 1 : 0}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    medias.push({
+      url: s.url,
+      type: 'video',
+      extension: ext === 'webm' ? 'webm' : 'mp4',
+      quality: q,
+      size: [fmtSize(s.contentLength), s.videoOnly ? 'tanpa audio' : ''].filter(Boolean).join(' · ') || undefined,
+    });
+  }
+  for (const a of (j.audioStreams || []).slice(0, 4)) {
+    if (!a.url || !/^https?:\/\//i.test(a.url)) continue;
+    const ext = extFromMime(a.mimeType) || 'm4a';
+    medias.push({
+      url: a.url,
+      type: 'audio',
+      extension: ext,
+      quality: a.quality || (a.bitrate ? Math.round(a.bitrate / 1000) + ' kbps' : 'Audio'),
+      size: fmtSize(a.contentLength) || undefined,
+    });
+  }
+  if (!medias.length && j.hls) medias.push({ url: j.hls, type: 'video', extension: 'm3u8', quality: 'HLS' });
+  if (!medias.length) throw new Error('tanpa stream');
+  return {
+    title: j.title,
+    thumbnail: j.thumbnailUrl || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+    source: 'YouTube (Piped)',
+    author: j.uploader || 'YouTube',
+    medias,
+  };
+}
+
+async function fetchInvidiousOne(base, id, ctx) {
+  const r = await fetch(`${base}/api/v1/videos/${id}?local=true`, {
+    headers: { accept: 'application/json', 'user-agent': UA },
+    signal: ctx.t(6500),
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const j = await r.json();
+  if (j.error || !j.title) throw new Error(j.error || 'kosong');
+  const medias = [];
+  const abs = u => {
+    try { return new URL(u, base).href; } catch { return ''; }
+  };
+
+  for (const f of (j.formatStreams || [])) {
+    const u = abs(f.url);
+    if (!u) continue;
+    medias.push({
+      url: u,
+      type: 'video',
+      extension: String(f.container || 'mp4').toLowerCase(),
+      quality: f.qualityLabel || f.resolution || '720p',
+      size: fmtSize(f.clen) || undefined,
+    });
+  }
+  for (const f of (j.adaptiveFormats || [])) {
+    const u = abs(f.url);
+    if (!u) continue;
+    const t = String(f.type || '').toLowerCase();
+    if (t.startsWith('video/')) {
+      const h = parseInt(f.resolution || f.qualityLabel || '0', 10) || 0;
+      if (h < 480) continue;
+      medias.push({
+        url: u,
+        type: 'video',
+        extension: String(f.container || extFromMime(t) || 'mp4').toLowerCase(),
+        quality: f.qualityLabel || `${h}p`,
+        size: [fmtSize(f.clen), 'tanpa audio'].filter(Boolean).join(' · '),
+      });
+    } else if (t.startsWith('audio/')) {
+      medias.push({
+        url: u,
+        type: 'audio',
+        extension: String(f.container || extFromMime(t) || 'm4a').toLowerCase(),
+        quality: f.bitrate ? Math.round(Number(f.bitrate) / 1000) + ' kbps' : 'Audio',
+        size: fmtSize(f.clen) || undefined,
+      });
+    }
+  }
+  if (!medias.length) throw new Error('tanpa stream');
+  const th = (j.videoThumbnails || []).find(x => x.quality === 'high') || (j.videoThumbnails || [])[0];
+  return {
+    title: j.title,
+    thumbnail: (th && abs(th.url)) || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+    source: 'YouTube (Invidious)',
+    author: j.author || 'YouTube',
+    medias,
+  };
+}
+
+async function viaYtMirrors(url, ctx) {
+  const id = extractYtId(url);
+  if (!id) throw new Error('ID video YouTube tidak valid');
+
+  // Jalankan paralel beberapa instance Piped + Invidious, ambil yang paling cepat berhasil
+  const tasks = [
+    ...PIPED_INSTANCES.map(base => fetchPipedOne(base, id, ctx)),
+    ...INVIDIOUS_INSTANCES.map(base => fetchInvidiousOne(base, id, ctx)),
+  ];
+  try {
+    return await Promise.any(tasks);
+  } catch {
+    throw new Error('semua mirror publik sedang sibuk / diblokir');
+  }
+}
+
+// =====================================================================
+// PROVIDERS EKSISTING
+// =====================================================================
 async function viaYtdlp(url, ctx, opt = {}) {
   const headers = { accept: 'application/json' };
   if (SIGN_SECRET) headers['x-internal-key'] = SIGN_SECRET;
+  const proto = /^localhost(?::\d+)?$|^127\.0\.0\.1(?::\d+)?$/i.test(ctx.host) ? 'http' : 'https';
   const q = `url=${encodeURIComponent(url)}${opt.playlist ? '&playlist=1' : ''}`;
-  const r = await fetch(`https://${ctx.host}/api/extract?${q}`, { headers, signal: ctx.t(38000) });
+  const r = await fetch(`${proto}://${ctx.host}/api/extract?${q}`, { headers, signal: ctx.t(32000) });
   const text = await r.text();
   let j = {};
-  try { j = JSON.parse(text); } catch { /* bukan JSON */ }
+  try { j = JSON.parse(text); } catch {}
   if (!r.ok) {
-    if (!j.error) throw new Error(`HTTP ${r.status} — /api/extract belum ter-deploy? (butuh requirements.txt + api/extract.py)`);
+    if (!j.error) throw new Error(`HTTP ${r.status} — /api/extract belum ter-deploy`);
     const e = new Error(j.error); e.kind = j.kind; throw e;
   }
   if (opt.playlist) {
@@ -190,25 +548,33 @@ async function viaFxTwitter(url, ctx) {
 }
 
 async function viaCobalt(url, ctx) {
-  if (!COBALT_API_URL) throw new Error('belum dikonfigurasi (COBALT_API_URL)');
-  const headers = { accept: 'application/json', 'content-type': 'application/json' };
-  if (COBALT_API_KEY) headers.authorization = 'Api-Key ' + COBALT_API_KEY;
-  const r = await fetch(COBALT_API_URL + '/', {
-    method: 'POST', headers, signal: ctx.t(20000),
-    body: JSON.stringify({ url, videoQuality: '1080', filenameStyle: 'basic' }),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (j.status === 'error') throw new Error(j.error?.code || 'error');
-  let medias = [];
-  if (j.status === 'tunnel' || j.status === 'redirect') {
-    const audio = /\.(mp3|m4a|opus|ogg)$/i.test(j.filename || '');
-    medias = [{ url: j.url, filename: j.filename, quality: 'best', type: audio ? 'audio' : 'video' }];
-  } else if (j.status === 'picker') {
-    medias = (j.picker || []).map((p, i) => ({ url: p.url, type: p.type === 'photo' ? 'image' : 'video', quality: (p.type === 'photo' ? 'Foto ' : 'Video ') + (i + 1) }));
-    if (j.audio) medias.push({ url: j.audio, type: 'audio', extension: 'mp3', quality: 'audio' });
+  if (!COBALT_URLS.length) throw new Error('belum dikonfigurasi (COBALT_API_URL)');
+  const errs = [];
+  for (const base of COBALT_URLS) {
+    try {
+      const headers = { accept: 'application/json', 'content-type': 'application/json' };
+      if (COBALT_API_KEY) headers.authorization = 'Api-Key ' + COBALT_API_KEY;
+      const r = await fetch(base + '/', {
+        method: 'POST', headers, signal: ctx.t(15000),
+        body: JSON.stringify({ url, videoQuality: '1080', filenameStyle: 'basic' }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (j.status === 'error') throw new Error(j.error?.code || 'error');
+      let medias = [];
+      if (j.status === 'tunnel' || j.status === 'redirect') {
+        const audio = /\.(mp3|m4a|opus|ogg)$/i.test(j.filename || '');
+        medias = [{ url: j.url, filename: j.filename, quality: 'best', type: audio ? 'audio' : 'video' }];
+      } else if (j.status === 'picker') {
+        medias = (j.picker || []).map((p, i) => ({ url: p.url, type: p.type === 'photo' ? 'image' : 'video', quality: (p.type === 'photo' ? 'Foto ' : 'Video ') + (i + 1) }));
+        if (j.audio) medias.push({ url: j.audio, type: 'audio', extension: 'mp3', quality: 'audio' });
+      }
+      if (!medias.length) throw new Error('respons tidak dikenali: ' + (j.status || r.status));
+      return { title: j.filename ? j.filename.replace(/\.[a-z0-9]+$/i, '') : undefined, medias };
+    } catch (e) {
+      errs.push(`${base}: ${e.message}`);
+    }
   }
-  if (!medias.length) throw new Error('respons tidak dikenali: ' + (j.status || r.status));
-  return { title: j.filename ? j.filename.replace(/\.[a-z0-9]+$/i, '') : undefined, medias };
+  throw new Error(errs.join(' ; '));
 }
 
 async function viaTerabox(url, ctx) {
@@ -232,7 +598,7 @@ async function viaDood(url, ctx) {
     headers: { 'user-agent': UA, referer: `https://${u.hostname}/` }, redirect: 'follow', signal: ctx.t(12000),
   });
   const html = await r.text();
-  const host = new URL(r.url).hostname; // Dood sering redirect ke mirror lain
+  const host = new URL(r.url).hostname;
   const pm = html.match(/\/pass_md5\/[^'"\s<>]+/);
   if (!pm) throw new Error('pass_md5 tidak ditemukan (kemungkinan diblok Cloudflare)');
   const token = html.match(/[?&]token=([a-z0-9]+)/i)?.[1] || pm[0].split('/').pop();
@@ -251,7 +617,6 @@ async function viaDood(url, ctx) {
   };
 }
 
-// ---------- handler ----------
 // ---------- statistik & log ----------
 const KNOWN_HOSTS = ['youtube.com', 'youtu.be', 'tiktok.com', 'instagram.com', 'facebook.com', 'fb.watch', 'twitter.com', 'x.com',
   'reddit.com', 'vimeo.com', 'soundcloud.com', 'twitch.tv', 'bilibili.com', 'dailymotion.com', 'pinterest.com', 'linkedin.com',
@@ -301,7 +666,6 @@ module.exports = async function handler(req, res) {
     return res.status(429).json({ error: `Terlalu banyak permintaan. Coba lagi dalam ${rl.retryAfter} detik.`, retryAfter: rl.retryAfter });
   };
 
-  // 1) rate limit per IP — semua request
   const ip = store.clientIp(req);
   const rlAll = await store.rateLimit('get:' + ip, RATE_ALL, 60);
   if (!rlAll.ok) return tooMany(rlAll);
@@ -310,14 +674,12 @@ module.exports = async function handler(req, res) {
   url = await resolveShort(url);
   const h = hostOf(url);
 
-  // Daftar blokir (permintaan takedown/DMCA) — diisi lewat env BLOCKED_HOSTS
   const blocked = (process.env.BLOCKED_HOSTS || '').split(',').map(x => x.trim().toLowerCase().replace(/^www\./, '')).filter(Boolean);
   if (blocked.some(d => h === d || h.endsWith('.' + d))) {
     return res.status(451).json({ error: 'Situs ini tidak dapat diproses oleh VaultDL (diblokir atas permintaan pemegang hak).' });
   }
 
-  // 2) cache hasil (kunci = hash URL, bukan URL asli)
-  const cacheKey = 'c:v2:' + (wantPlaylist ? 'p:' : '') + store.sha1(url);
+  const cacheKey = 'c:v3:' + (wantPlaylist ? 'p:' : '') + store.sha1(url);
   if (!fresh) {
     const hit = await store.getJSON(cacheKey);
     if (hit) {
@@ -326,7 +688,6 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  // 3) rate limit lebih ketat khusus yang menjalankan ekstraksi sungguhan
   const rlMiss = await store.rateLimit('getmiss:' + ip, RATE_MISS, 60);
   if (!rlMiss.ok) return tooMany(rlMiss);
 
@@ -335,7 +696,7 @@ module.exports = async function handler(req, res) {
     t: ms => AbortSignal.timeout(Math.max(1500, Math.min(ms, deadline - Date.now() - 800))),
   };
 
-  // ---- mode playlist: hanya yt-dlp ----
+  // ---- mode playlist: yt-dlp ----
   if (wantPlaylist) {
     try {
       const out = await viaYtdlp(url, ctx, { playlist: true });
@@ -344,30 +705,36 @@ module.exports = async function handler(req, res) {
       return res.status(200).json(payload);
     } catch (e) {
       await record('fail', h, 'playlist: ' + e.message);
-      return res.status(502).json({ error: 'Gagal membaca playlist', hint: 'Tidak semua link bisa dibaca sebagai playlist. Tempel link video satu per satu.', details: [e.message] });
+      return res.status(502).json({ error: 'Gagal membaca playlist', hint: 'Tempel link video satu per satu jika playlist bersifat privat/mix.', details: [e.message] });
     }
   }
 
+  const isYt = inList(h, YOUTUBE) && !!extractYtId(url);
   const chain = [];
   if (inList(h, TERABOX)) chain.push(['terabox', viaTerabox]);
   else if (inList(h, DOOD) || /^dood\.[a-z]{2,6}$/.test(h)) chain.push(['dood', viaDood]);
   else if (inList(h, TIKTOK)) chain.push(['tikwm', viaTikwm]);
   else if (inList(h, TWITTER)) chain.push(['fxtwitter', viaFxTwitter]);
-  chain.push(['yt-dlp', viaYtdlp], ['cobalt', viaCobalt]);
+  else if (isYt) chain.push(['yt-innertube', viaYtInnerTube]);
+
+  chain.push(['yt-dlp', viaYtdlp]);
+  if (isYt) chain.push(['yt-mirrors', viaYtMirrors]);
+  chain.push(['cobalt', viaCobalt]);
 
   const errors = [];
   const kinds = [];
   for (const [name, fn] of chain) {
     if (deadline - Date.now() < 3000) { errors.push(`${name}: dilewati (waktu habis)`); continue; }
-    if (name === 'cobalt' && !COBALT_API_URL) { errors.push('cobalt: tidak dikonfigurasi (opsional)'); continue; }
+    if (name === 'cobalt' && !COBALT_URLS.length) { errors.push('cobalt: tidak dikonfigurasi (opsional)'); continue; }
     try {
       let out;
       for (let k = 0; ; k++) {
         try { out = await fn(url, ctx); break; }
         catch (e) {
-          // YouTube bot-check bersifat acak per IP/instance: ulangi otomatis (maks. 2x) selama waktu masih cukup
+          // Untuk YouTube, jangan buang waktu retry yt-dlp agar cepat lanjut ke yt-mirrors/cobalt
+          const maxRetry = isYt ? 0 : 1;
           const again = name === 'yt-dlp' && ['bot_check', 'login_required', 'no_formats'].includes(e.kind)
-            && k < 2 && deadline - Date.now() > 22000;
+            && k < maxRetry && deadline - Date.now() > 22000;
           if (!again) throw e;
           await new Promise(r => setTimeout(r, 500 * (k + 1)));
         }
@@ -402,11 +769,11 @@ module.exports = async function handler(req, res) {
 
   let hint = 'Pastikan video publik (bukan privat / terhapus) lalu coba lagi.';
   if (kinds.includes('bot_check') || kinds.includes('login_required')) {
-    hint = 'Platform ini memblokir IP server (YouTube/Instagram sering begini). Solusi: isi YTDLP_COOKIES_B64 (cookies akun), YTDLP_PROXY (proxy residential), atau COBALT_API_URL di Environment Variables Vercel lalu redeploy.';
+    hint = 'IP server diblokir sementara. Coba klik "Coba Lagi", atau perbarui YTDLP_COOKIES_B64 (dari Incognito) / isi YTDLP_PROXY di Vercel.';
   } else if (kinds.includes('blocked')) {
-    hint = 'Situs menolak IP server (HTTP 412). Untuk Bilibili: isi BILI_COOKIES_B64 (cookies akun login) atau YTDLP_PROXY di Environment Variables Vercel lalu redeploy.';
+    hint = 'Situs menolak IP server (HTTP 412). Untuk Bilibili: isi BILI_COOKIES_B64 atau YTDLP_PROXY lalu redeploy.';
   } else if (kinds.includes('no_formats')) {
-    hint = 'YouTube tidak memberi daftar format (bukan video privat). Pastikan folder bin/qjs ikut ter-deploy dan requirements.txt berisi yt-dlp[default], lalu redeploy tanpa build cache.';
+    hint = 'Platform tidak mengembalikan daftar format. Pastikan bin/qjs ikut ter-deploy dan requirements.txt berisi yt-dlp[default].';
   } else if (kinds.includes('unavailable')) {
     hint = 'Video privat, dihapus, atau dibatasi wilayah.';
   }
