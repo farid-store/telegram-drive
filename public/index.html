@@ -1914,7 +1914,7 @@ const Admin=(()=>{
     return out;
   }
 
-  function showPanel(stats){
+ function showPanel(stats){
     const warn=[];
     if(!persistent)warn.push('⚠ Penyimpanan (Upstash Redis / Vercel KV) belum terhubung.');
     if(defaultPw)warn.push('⚠ Kamu masih memakai password bawaan. Ganti lewat env <code>ADMIN_PASSWORD</code> di Vercel.');
@@ -1958,10 +1958,10 @@ const Admin=(()=>{
       const href=card.querySelector('[data-g="href"]').value.trim();
       const okUrl=u=>/^(https?:\/\/|\/)[^\s"'<>]+$/i.test(u);
       if(!okUrl(img)||!/^https?:\/\/[^\s"'<>]+$/i.test(href)){toast('URL gambar dan link tujuan harus diawali https://','warn');return}
-      const[w,h]=card.querySelector('[data-f="size"]').value.split('x').map(Number);
       card.querySelector('[data-f="code"]').value=
-        `<a href="${esc(href)}" target="_blank" rel="sponsored noopener noreferrer"><img src="${esc(img)}" width="${w}" height="${h}" alt="Iklan" style="display:block;border:0;width:${w}px;height:${h}px;object-fit:cover"></a>`;
+        `<a href="${esc(href)}" target="_blank" rel="sponsored noopener noreferrer"><img src="${esc(img)}" alt="Iklan" style="display:block;border:0;width:100%;height:auto;max-width:100%;object-fit:contain"></a>`;
       card.querySelector('[data-f="mode"]').value='safe';
+      summary();
       toast('Kode banner dibuat — klik 💾 Simpan','success');
     });
     ov.querySelector('[data-a="close"]').onclick=close;
@@ -2019,7 +2019,7 @@ const Admin=(()=>{
   }};
 })();
 function openAdmin(){Admin.open()}
-
+     
 // ============================================================
 // PENCARIAN UNIFIED: URL (/api/get) & KATA KUNCI (/api/search)
 // ============================================================
