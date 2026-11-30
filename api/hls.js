@@ -1,8 +1,10 @@
-// api/hls.js — Proxy HLS untuk TV Live (Vercel Edge Runtime, region cgk1 & sin1)
-const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+// api/hls.js — Proxy HLS untuk TV Live (Vercel Edge Runtime, region sin1)
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const VLC_UA = 'VLC/3.0.20 LibVLC/3.0.20';
 const MAX_PLAYLIST = 4 * 1024 * 1024;
 const MAX_RAW = 14 * 1024 * 1024;
-const MAX_HOPS = 5;
+const MAX_HOPS = 6;
+const FETCH_TIMEOUT = 12000;
 const DENY_PORTS = new Set(['22', '23', '25', '110', '143', '445', '3306', '3389', '5432', '6379', '11211', '27017']);
 
 const hits = new Map();
@@ -37,32 +39,87 @@ function blockedReason(u, blockedHosts) {
 
 const cleanHeaderVal = (v, max) => String(v || '').replace(/[\x00-\x1f\x7f]/g, '').slice(0, max);
 
+function isBinaryMedia(u8) {
+  if (!u8 || u8.length < 8) return null;
+  // MPEG-TS sync byte 0x47 tiap 188 byte
+  if (u8[0] === 0x47 && (u8.length < 189 || u8[188] === 0x47)) return 'video/mp2t';
+  // MP4 / fMP4 (ftyp / moof / styp)
+  const box = String.fromCharCode(u8[4], u8[5], u8[6], u8[7]);
+  if (box === 'ftyp' || box === 'moof' || box === 'styp') return 'video/mp4';
+  // WebM / Matroska (EBML)
+  if (u8[0] === 0x1a && u8[1] === 0x45 && u8[2] === 0xdf && u8[3] === 0xa3) return 'video/webm';
+  // FLV
+  if (u8[0] === 0x46 && u8[1] === 0x4c && u8[2] === 0x56) return 'video/x-flv';
+  return null;
+}
+
+function isHlsText(sample) {
+  const s = sample.replace(/^\uFEFF/, '').trimStart();
+  if (/^#EXTM3U\b/i.test(s)) return 'm3u';
+  if (/^#EXT-X-(?:VERSION|TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE|PLAYLIST-TYPE)\b/im.test(s)) return 'partial';
+  return null;
+}
+
 // Tulis ulang semua URL di playlist HLS + wariskan token query induk bila sub-URL tidak punya query
 function rewritePlaylist(text, base, selfBase, extra, directSeg = false) {
   const baseObj = new URL(base);
   const prox = u => {
     try {
       const rawUrl = u.trim();
-      if (!rawUrl) return u;
+      if (!rawUrl || rawUrl.startsWith('data:')) return u;
       const absObj = new URL(rawUrl, base);
       if (!/^https?:/i.test(absObj.protocol)) return u;
-      // Wariskan token/query dari manifest induk jika berada di domain yang sama dan belum punya query
       if (absObj.origin === baseObj.origin && !absObj.search && baseObj.search) {
         absObj.search = baseObj.search;
       }
-      // Jika mode directSeg aktif dan ini adalah file segmen (.ts/.m4s/.aac) yang sudah https, ambil langsung dari IP user
       if (directSeg && absObj.protocol === 'https:' && /\.(ts|m4s|mp4|aac|mp3)(\?|$)/i.test(absObj.pathname)) {
         return absObj.href;
       }
       return `${selfBase}?u=${encodeURIComponent(absObj.href)}${extra}`;
     } catch { return u; }
   };
-  return text.split(/\r?\n/).map(line => {
+
+  let body = text.replace(/^\uFEFF/, '');
+  if (!/^\s*#EXTM3U\b/i.test(body)) body = '#EXTM3U\n' + body;
+
+  return body.split(/\r?\n/).map(line => {
     const t = line.trim();
     if (!t) return line;
     if (t.startsWith('#')) return line.replace(/URI="([^"]*)"/g, (m, u) => `URI="${prox(u)}"`);
     return prox(t);
   }).join('\n');
+}
+
+async function fetchFollow(startUrl, mkHeaders, blockedHosts) {
+  let cur = startUrl;
+  let resp = null;
+  for (let hop = 0; hop <= MAX_HOPS; hop++) {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), FETCH_TIMEOUT);
+    try {
+      resp = await fetch(cur.href, {
+        method: 'GET',
+        headers: mkHeaders(cur),
+        redirect: 'manual',
+        signal: ac.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    const loc = resp.headers.get('location');
+    if (resp.status >= 300 && resp.status < 400 && loc) {
+      try { resp.body && resp.body.cancel(); } catch {}
+      const next = new URL(loc, cur);
+      const why = blockedReason(next, blockedHosts);
+      if (why) return { errStatus: 403, errMsg: 'Redirect ditolak: ' + why };
+      cur = next;
+      continue;
+    }
+    break;
+  }
+  if (!resp) return { errStatus: 502, errMsg: 'Tidak ada respons dari server channel' };
+  if (resp.status >= 300 && resp.status < 400) return { errStatus: 502, errMsg: 'Terlalu banyak redirect' };
+  return { cur, resp };
 }
 
 async function handle(req, opts = {}) {
@@ -97,53 +154,66 @@ async function handle(req, opts = {}) {
 
   const ref = cleanHeaderVal(sp.get('ref'), 500);
   const ua = cleanHeaderVal(sp.get('ua'), 300);
-  const mkHeaders = u => {
+  const range = req.headers.get('range');
+
+  const mkHeaders = (u, mode = 'default') => {
     const h = {
-      'User-Agent': ua || BROWSER_UA,
+      'User-Agent': mode === 'vlc' ? VLC_UA : (ua || BROWSER_UA),
       'Accept': '*/*',
       'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
     };
-    // Hanya pasang header IP Lokal jika mode "🇮🇩 IP Lokal" (&ip=id) diaktifkan dari UI
     if (spoofIp) {
       const ipIndo = (ip && ip !== 'unknown' && !ip.includes(':')) ? ip : '36.80.112.10';
       h['X-Forwarded-For'] = ipIndo;
       h['X-Real-IP'] = ipIndo;
       h['True-Client-IP'] = ipIndo;
     }
-    if (/^https?:\/\//i.test(ref)) {
-      h.Referer = ref;
-      try { h.Origin = new URL(ref).origin; } catch {}
-    } else if (!raw) {
-      h.Referer = u.origin + '/';
-      h.Origin = u.origin;
+    if (mode !== 'vlc') {
+      if (/^https?:\/\//i.test(ref)) {
+        h.Referer = ref;
+        try { h.Origin = new URL(ref).origin; } catch {}
+      } else if (!raw && mode === 'default') {
+        h.Referer = u.origin + '/';
+      }
     }
-    const range = req.headers.get('range');
     if (range && !raw) h.Range = range;
     return h;
   };
 
-  let cur = target, resp;
+  let fetched;
   try {
-    for (let hop = 0; hop <= MAX_HOPS; hop++) {
-      resp = await fetch(cur.href, { method: 'GET', headers: mkHeaders(cur), redirect: 'manual' });
-      const loc = resp.headers.get('location');
-      if (resp.status >= 300 && resp.status < 400 && loc) {
-        const next = new URL(loc, cur);
-        const why = blockedReason(next, opts.blockedHosts);
-        if (why) return json(403, { error: 'Redirect ditolak: ' + why });
-        cur = next;
-        continue;
+    fetched = await fetchFollow(target, u => mkHeaders(u, 'default'), opts.blockedHosts);
+    if (fetched.errStatus) return json(fetched.errStatus, { error: fetched.errMsg });
+
+    // Jika server menolak header browser / auto-Referer (401/403/406/451 atau membalas HTML), coba ulang pakai VLC UA bersih
+    const firstCt = (fetched.resp.headers.get('content-type') || '').toLowerCase();
+    const shouldRetryVlc = !raw && (
+      [401, 403, 406, 451].includes(fetched.resp.status) ||
+      (fetched.resp.status === 200 && /^text\/html/.test(firstCt))
+    );
+    if (shouldRetryVlc) {
+      const retry = await fetchFollow(target, u => mkHeaders(u, 'vlc'), opts.blockedHosts);
+      if (!retry.errStatus && retry.resp && (retry.resp.status === 200 || retry.resp.status === 206)) {
+        const retryCt = (retry.resp.headers.get('content-type') || '').toLowerCase();
+        if (!/^text\/html/.test(retryCt)) {
+          try { fetched.resp.body && fetched.resp.body.cancel(); } catch {}
+          fetched = retry;
+        } else {
+          try { retry.resp.body && retry.resp.body.cancel(); } catch {}
+        }
       }
-      break;
     }
   } catch (e) {
-    return json(502, { error: 'Gagal terhubung ke server channel: ' + e.message });
+    const isAbort = e && e.name === 'AbortError';
+    return json(502, { error: isAbort ? 'Server channel timeout (tidak merespons)' : ('Gagal terhubung ke server channel: ' + e.message) });
   }
-  if (resp.status >= 300 && resp.status < 400) return json(502, { error: 'Terlalu banyak redirect' });
+
+  let { cur, resp } = fetched;
   if (resp.status !== 200 && resp.status !== 206) {
+    try { resp.body && resp.body.cancel(); } catch {}
     const hint = resp.status === 403 || resp.status === 451
-      ? ' (kemungkinan diblok wilayah/geo atau butuh Referer khusus)'
-      : resp.status === 404 || resp.status === 410 ? ' (channel/segmen sudah tidak ada)' : '';
+      ? ' (diblok wilayah/geo atau butuh Referer khusus)'
+      : resp.status === 404 || resp.status === 410 ? ' (channel/segmen sudah tidak aktif)' : '';
     return json(502, { error: `Server channel membalas HTTP ${resp.status}${hint}`, upstream: resp.status });
   }
 
@@ -159,25 +229,44 @@ async function handle(req, opts = {}) {
   // ---- mode raw: daftar channel M3U ----
   if (raw) {
     if (len && len > MAX_RAW) return json(502, { error: 'Playlist terlalu besar' });
-    const text = (await resp.text()).replace(/^\uFEFF/, '');
+    let text = (await resp.text()).replace(/^\uFEFF/, '');
     if (text.length > MAX_RAW) return json(502, { error: 'Playlist terlalu besar' });
-    if (!text.trimStart().startsWith('#EXTM3U')) return json(502, { error: 'Bukan file playlist M3U' });
-    return new Response(text, { status: 200, headers: { ...base, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+    if (!/^\s*#EXTM3U\b/i.test(text)) {
+      if (/#EXTINF:/i.test(text)) text = '#EXTM3U\n' + text;
+      else return json(502, { error: 'Bukan file playlist M3U' });
+    }
+    return new Response(text, {
+      status: 200,
+      headers: { ...base, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=300' },
+    });
   }
 
-  if (/^text\/html/.test(ct)) return json(502, { error: 'Server channel mengirim halaman web, bukan stream (link mati / diblok)' });
+  if (/^text\/html/.test(ct)) {
+    try { resp.body && resp.body.cancel(); } catch {}
+    return json(502, { error: 'Channel mengembalikan halaman HTML, bukan stream (link mati / geo-blocked / butuh token)' });
+  }
 
-  // ---- playlist HLS: deteksi dari Content-Type, ekstensi .m3u8, atau isi awal #EXTM3U ----
+  // ---- playlist HLS atau deteksi biner MPEG-TS ----
   const isMediaMime = /^(video|audio)\/(?!x-mpegurl|vnd\.apple\.mpegurl)/i.test(ct);
   const looksLikePlaylist = /mpegurl|vnd\.apple\.mpegurl|x-mpegurl/i.test(ct) || /\.m3u8?(\?|$)/i.test(path);
-  const maybeTextPlaylist = !looksLikePlaylist && !isMediaMime && !/\.(ts|m4s|mp4|aac|mp3|key)(\?|$)/i.test(path) && (len === 0 || len < 512 * 1024) && /text\/plain|octet-stream|^$/.test(ct);
+  const maybeTextPlaylist = !looksLikePlaylist && !isMediaMime && !/\.(ts|m4s|mp4|aac|mp3|key)(\?|$)/i.test(path) && (len === 0 || len < 512 * 1024) && /text\/plain|octet-stream|application\/json|^$/.test(ct);
 
   if (looksLikePlaylist || maybeTextPlaylist) {
     const buf = await resp.arrayBuffer();
     if (buf.byteLength > MAX_PLAYLIST) return json(502, { error: 'Playlist terlalu besar' });
-    const sample = new TextDecoder('utf-8').decode(buf.slice(0, 64)).replace(/^\uFEFF/, '').trimStart();
-    if (sample.startsWith('#EXTM3U')) {
-      const text = new TextDecoder('utf-8').decode(buf).replace(/^\uFEFF/, '');
+
+    const u8 = new Uint8Array(buf);
+    const binMime = isBinaryMedia(u8);
+    if (binMime) {
+      return new Response(buf, {
+        status: resp.status,
+        headers: { ...base, 'Content-Type': binMime, 'Content-Length': String(buf.byteLength) },
+      });
+    }
+
+    const sample = new TextDecoder('utf-8').decode(buf.slice(0, 512));
+    if (isHlsText(sample)) {
+      const text = new TextDecoder('utf-8').decode(buf);
       const selfBase = `${self.origin}${self.pathname}`;
       const extra = (ref ? `&ref=${encodeURIComponent(ref)}` : '')
         + (ua ? `&ua=${encodeURIComponent(ua)}` : '')
@@ -187,8 +276,46 @@ async function handle(req, opts = {}) {
         status: 200, headers: { ...base, 'Content-Type': 'application/vnd.apple.mpegurl' },
       });
     }
+
+    // Jika respons berupa URL redirect teks tunggal atau JSON { url: "...m3u8" }, ikuti 1x
+    const fullTrim = new TextDecoder('utf-8').decode(buf).trim();
+    let nestedUrl = null;
+    if (/^https?:\/\/\S+$/i.test(fullTrim)) {
+      nestedUrl = fullTrim;
+    } else if (fullTrim.startsWith('{') && fullTrim.length < 4096) {
+      try {
+        const j = JSON.parse(fullTrim);
+        const cand = j.url || j.stream || j.hls || j.m3u8 || (j.data && j.data.url);
+        if (typeof cand === 'string' && /^https?:\/\//i.test(cand)) nestedUrl = cand;
+      } catch {}
+    }
+    if (nestedUrl) {
+      try {
+        const nu = new URL(nestedUrl);
+        if (!blockedReason(nu, opts.blockedHosts)) {
+          const r2 = await fetchFollow(nu, u => mkHeaders(u, 'vlc'), opts.blockedHosts);
+          if (!r2.errStatus && r2.resp && r2.resp.ok) {
+            const t2 = await r2.resp.text();
+            if (isHlsText(t2.slice(0, 512))) {
+              const selfBase = `${self.origin}${self.pathname}`;
+              const extra = (ref ? `&ref=${encodeURIComponent(ref)}` : '')
+                + (ua ? `&ua=${encodeURIComponent(ua)}` : '')
+                + (directSeg ? '&seg=direct' : '')
+                + (spoofIp ? '&ip=id' : '');
+              return new Response(rewritePlaylist(t2, r2.cur.href, selfBase, extra, directSeg), {
+                status: 200, headers: { ...base, 'Content-Type': 'application/vnd.apple.mpegurl' },
+              });
+            }
+          }
+        }
+      } catch {}
+    }
+
     if (looksLikePlaylist) {
-      return json(502, { error: 'Respons bukan playlist HLS yang valid' });
+      const snippet = fullTrim.replace(/\s+/g, ' ').slice(0, 80);
+      return json(502, {
+        error: `Channel tidak mengirim playlist HLS valid (${ct || 'tanpa tipe'}${snippet ? ': ' + snippet : ''})`,
+      });
     }
     return new Response(buf, {
       status: resp.status,
