@@ -1,8 +1,7 @@
-// editor-core.mjs — inti editor video VaultDL: model timeline, gambar teks/overlay,
-// chart mapping + auto-motion + kursor telunjuk + bubble/awan, render/ekspor offline
-// (mendukung klip video, foto di track video, dan layer solid beat), auto-reframe
-// (Split-Screen Livestream & Podcast Tracking), ekstraksi audio streaming 30–60 menit,
-// gelombang suara, dan penyiapan audio transkripsi. Berjalan di browser (WebCodecs via Mediabunny, MPL-2.0).
+// editor-core.mjs — inti editor video VaultDL: model timeline, animasi teks (masuk/keluar + 9 posisi),
+// chart mapping + auto-motion masuk/keluar (tarik kursor, fade in/out, delete/hapus balik) + bubble/awan,
+// render/ekspor offline (video, foto di track video, solid beat), auto-reframe (Split-Screen & Podcast),
+// ekstraksi audio 30–60 menit, gelombang suara, dan penyiapan audio transkripsi.
 import {
   Input, Output, BlobSource, ALL_FORMATS, Mp4OutputFormat, WebMOutputFormat, BufferTarget,
   CanvasSink, AudioBufferSink, CanvasSource, AudioBufferSource,
@@ -69,14 +68,6 @@ export const SPLIT_PRESETS = {
 };
 
 /* ---------------- model ---------------- */
-// project = { w,h,fps,aspect,res,fit,
-//   v:[{id,mid,solid,beat,color,label,in,out,vol,mute,speed,zoom,ox,oy,layout,split,track,trackSmooth}],
-//   a:[{id,mid,start,in,out,vol,speed}],
-//   o:[{id,mid,start,end,x,y,w,op}],
-//   d:[{id,kind,start,end,x1,y1,x2,y2,color,fillColor,fillAlpha,lineWidth,dashed,label,
-//       motion,motionDur,cursor,fiboLevels,fiboZone,fiboInvert,
-//       note,noteStyle,noteX,noteY,noteBg,noteColor,noteSize}],
-//   t:[{id,text,start,end,x,y,size,color,bg,bgColor,bold,font,sub}] }
 export const srcLen = c => Math.max(0, c.out - c.in);
 export const clipLen = c => srcLen(c) / (c.speed || 1);
 export function videoLayout(p) {
@@ -220,13 +211,78 @@ export function drawOverlay(ctx, img, iw, ih, ov, W, H) {
   return { x: ov.x * W - w / 2, y: ov.y * H - h / 2, w, h };
 }
 
-/* ---------------- CHART MAPPING + AUTO-MOTION + KURSOR TELUNJUK + BUBBLE / AWAN ---------------- */
+/* ---------------- HELPER ANIMASI UMUM (MASUK & KELUAR) ---------------- */
 const easeInOutCubic = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const easeOutCubic = x => 1 - Math.pow(1 - x, 3);
 const easeOutBack = x => {
   const c1 = 1.70158, c3 = c1 + 1;
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 };
 
+function computeBoxAnim(fullText, curTime, start, end, animIn, animOut, animDur, W, H) {
+  let alpha = 1, scale = 1, dx = 0, dy = 0, dispText = String(fullText || '');
+  if (curTime == null || start == null || end == null) {
+    return { alpha, scale, dx, dy, dispText };
+  }
+  const total = Math.max(0.05, end - start);
+  const d = clampVal(animDur ?? 0.35, 0.08, Math.max(0.08, total / 2));
+  const elIn = curTime - start;
+  const elOut = end - curTime;
+  const aIn = animIn || 'none';
+  const aOut = animOut || 'none';
+
+  if (elIn < 0) return { alpha: 0, scale: 0.01, dx: 0, dy: 0, dispText: '' };
+
+  if (aIn !== 'none' && elIn < d) {
+    const u = clampVal(elIn / d, 0, 1);
+    const e = easeOutCubic(u);
+    if (aIn === 'fade') {
+      alpha *= e;
+    } else if (aIn === 'pop') {
+      alpha *= clampVal(u * 2.5, 0, 1);
+      scale *= Math.max(0.01, easeOutBack(u));
+    } else if (aIn === 'slide-up') {
+      alpha *= e; dy += (1 - e) * H * 0.06;
+    } else if (aIn === 'slide-down') {
+      alpha *= e; dy -= (1 - e) * H * 0.06;
+    } else if (aIn === 'slide-left') {
+      alpha *= e; dx += (1 - e) * W * 0.08;
+    } else if (aIn === 'slide-right') {
+      alpha *= e; dx -= (1 - e) * W * 0.08;
+    } else if (aIn === 'type') {
+      const k = Math.max(1, Math.ceil(dispText.length * u));
+      dispText = dispText.slice(0, k);
+    }
+  }
+
+  if (aOut !== 'none' && elOut < d) {
+    const u = clampVal(elOut / d, 0, 1); // 1 -> 0
+    const e = easeInOutCubic(u);
+    if (aOut === 'fade') {
+      alpha *= e;
+    } else if (aOut === 'pop') {
+      alpha *= clampVal(u * 2.2, 0, 1);
+      scale *= Math.max(0.01, e);
+    } else if (aOut === 'slide-up') {
+      alpha *= e; dy -= (1 - e) * H * 0.06;
+    } else if (aOut === 'slide-down') {
+      alpha *= e; dy += (1 - e) * H * 0.06;
+    } else if (aOut === 'slide-left') {
+      alpha *= e; dx -= (1 - e) * W * 0.08;
+    } else if (aOut === 'slide-right') {
+      alpha *= e; dx += (1 - e) * W * 0.08;
+    } else if (aOut === 'delete') {
+      const k = Math.max(0, Math.floor(dispText.length * u));
+      dispText = dispText.slice(0, k);
+      if (u < 0.25) alpha *= u / 0.25;
+      if (!dispText && u < 0.15) alpha = 0;
+    }
+  }
+
+  return { alpha: clampVal(alpha, 0, 1), scale, dx, dy, dispText };
+}
+
+/* ---------------- CHART MAPPING + AUTO-MOTION MASUK/KELUAR + KURSOR + BUBBLE / AWAN ---------------- */
 function hexToRgba(hex, alpha = 1) {
   const s = String(hex || '#c5a46d').replace('#', '').trim();
   let r = 197, g = 164, b = 109;
@@ -271,20 +327,20 @@ function drawBadgePill(ctx, text, x, y, bg, color, sc, align = 'left') {
   ctx.restore();
 }
 
-// Kursor vektor presisi tinggi (ujung jari telunjuk / pointer tepat di (x, y))
-function drawMotionCursor(ctx, x, y, type, sc, alpha, dragging = true, accent = '#22d3ee') {
+function drawMotionCursor(ctx, x, y, type, sc, alpha, dragging = true, accent = '#22d3ee', erasing = false) {
   if (!type || type === 'none' || alpha <= 0.01) return;
+  const ringCol = erasing ? '#f43f5e' : accent;
   ctx.save();
   ctx.globalAlpha = clampVal(alpha, 0, 1);
 
   if (dragging) {
     ctx.beginPath();
-    ctx.arc(x, y, 10 * sc, 0, Math.PI * 2);
-    ctx.fillStyle = hexToRgba(accent, 0.22);
+    ctx.arc(x, y, (erasing ? 12 : 10) * sc, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(ringCol, erasing ? 0.30 : 0.22);
     ctx.fill();
     ctx.beginPath();
     ctx.arc(x, y, 4.2 * sc, 0, Math.PI * 2);
-    ctx.fillStyle = accent;
+    ctx.fillStyle = ringCol;
     ctx.fill();
   }
 
@@ -295,7 +351,7 @@ function drawMotionCursor(ctx, x, y, type, sc, alpha, dragging = true, accent = 
 
   if (type === 'crosshair') {
     const r = 13 * sc;
-    ctx.strokeStyle = '#ffffff';
+    ctx.strokeStyle = erasing ? '#fecdd3' : '#ffffff';
     ctx.lineWidth = Math.max(1.5, 2 * sc);
     ctx.beginPath();
     ctx.moveTo(-r, 0); ctx.lineTo(r, 0);
@@ -303,7 +359,7 @@ function drawMotionCursor(ctx, x, y, type, sc, alpha, dragging = true, accent = 
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(0, 0, 4 * sc, 0, Math.PI * 2);
-    ctx.strokeStyle = accent;
+    ctx.strokeStyle = ringCol;
     ctx.stroke();
   } else if (type === 'pointer') {
     const s = 1.15 * sc;
@@ -316,32 +372,26 @@ function drawMotionCursor(ctx, x, y, type, sc, alpha, dragging = true, accent = 
     ctx.lineTo(8.8 * s, 14.8 * s);
     ctx.lineTo(15.5 * s, 14.8 * s);
     ctx.closePath();
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = erasing ? '#ffe4e6' : '#ffffff';
     ctx.fill();
     ctx.lineWidth = Math.max(1.4, 1.8 * s);
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#111114';
+    ctx.strokeStyle = erasing ? '#9f1239' : '#111114';
     ctx.stroke();
   } else {
-    // 'finger': tangan telunjuk vektor bersih (ujung jari telunjuk tepat di titik (0, 0))
     const s = 1.25 * sc;
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.bezierCurveTo(2.4 * s, 0, 3.1 * s, 1.5 * s, 3.1 * s, 3.4 * s);
     ctx.lineTo(3.1 * s, 11.4 * s);
-    // Jari tengah
     ctx.bezierCurveTo(4.2 * s, 10.2 * s, 7.2 * s, 10.3 * s, 7.3 * s, 12.6 * s);
     ctx.lineTo(7.3 * s, 13.8 * s);
-    // Jari manis
     ctx.bezierCurveTo(8.5 * s, 11.5 * s, 11.2 * s, 11.8 * s, 11.3 * s, 14.1 * s);
     ctx.lineTo(11.3 * s, 15.3 * s);
-    // Kelingking
     ctx.bezierCurveTo(12.4 * s, 13.4 * s, 14.8 * s, 14.0 * s, 14.8 * s, 16.2 * s);
     ctx.lineTo(14.8 * s, 20.6 * s);
-    // Telapak kanan-bawah
     ctx.bezierCurveTo(14.8 * s, 25.5 * s, 11.2 * s, 28.4 * s, 5.2 * s, 28.4 * s);
     ctx.lineTo(1.2 * s, 28.4 * s);
-    // Pergelangan & jempol kiri
     ctx.bezierCurveTo(-2.6 * s, 28.4 * s, -5.0 * s, 25.4 * s, -6.5 * s, 21.8 * s);
     ctx.lineTo(-9.2 * s, 16.8 * s);
     ctx.bezierCurveTo(-10.2 * s, 14.9 * s, -8.5 * s, 12.8 * s, -6.4 * s, 13.6 * s);
@@ -350,15 +400,14 @@ function drawMotionCursor(ctx, x, y, type, sc, alpha, dragging = true, accent = 
     ctx.bezierCurveTo(-3.1 * s, 1.5 * s, -2.4 * s, 0, 0, 0);
     ctx.closePath();
 
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = erasing ? '#ffe4e6' : '#ffffff';
     ctx.fill();
     ctx.lineWidth = Math.max(1.5, 1.85 * s);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.strokeStyle = '#111114';
+    ctx.strokeStyle = erasing ? '#9f1239' : '#111114';
     ctx.stroke();
 
-    // Garis ruas kecil agar detail jari tampak hidup
     ctx.shadowBlur = 0;
     ctx.shadowOffsetY = 0;
     ctx.beginPath();
@@ -366,7 +415,7 @@ function drawMotionCursor(ctx, x, y, type, sc, alpha, dragging = true, accent = 
     ctx.moveTo(7.3 * s, 13.5 * s); ctx.lineTo(7.3 * s, 18.2 * s);
     ctx.moveTo(11.3 * s, 15.0 * s); ctx.lineTo(11.3 * s, 19.0 * s);
     ctx.lineWidth = Math.max(1, 1.2 * s);
-    ctx.strokeStyle = 'rgba(17,17,20,0.55)';
+    ctx.strokeStyle = erasing ? 'rgba(159,18,57,0.55)' : 'rgba(17,17,20,0.55)';
     ctx.stroke();
   }
   ctx.restore();
@@ -388,29 +437,35 @@ function wrapCalloutLines(ctx, text, maxW) {
   return out.length ? out : [''];
 }
 
-// Bubble Chat (kotak rounded + ekor ke anchor) atau Awan / Cloud (siluet awan + titik pikiran ke anchor)
-function drawCalloutBox(ctx, text, cx, cy, ax, ay, style, bg, fg, accent, sizePct, popScale, W, H) {
-  const txt = String(text || '').trim();
-  if (!txt || popScale <= 0.01) return null;
+function drawCalloutBox(ctx, fullText, dispText, cx, cy, ax, ay, style, bg, fg, accent, sizePct, anim, W, H) {
+  const txt = String(fullText || '').trim();
+  if (!txt) return null;
 
   const sc = Math.max(0.75, Math.min(W, H) / 480);
   const fs = Math.max(10, Math.round(((sizePct || 3.4) / 100) * H));
   ctx.save();
   ctx.font = `700 ${fs}px ${FONTS.sans}`;
   const maxW = Math.max(110, W * 0.44);
-  const lines = wrapCalloutLines(ctx, txt, maxW);
+  const fullLines = wrapCalloutLines(ctx, txt, maxW);
+  const dispLines = wrapCalloutLines(ctx, dispText, maxW);
   const lh = fs * 1.32;
   let tw = 0;
-  for (const ln of lines) tw = Math.max(tw, ctx.measureText(ln).width);
+  for (const ln of fullLines) tw = Math.max(tw, ctx.measureText(ln).width);
 
   const padX = style === 'cloud' ? fs * 1.15 : fs * 0.78;
   const padY = style === 'cloud' ? fs * 0.82 : fs * 0.56;
   const bw = Math.max(fs * 3.4, tw + padX * 2);
-  const bh = Math.max(fs * 2.1, lines.length * lh + padY * 2);
+  const bh = Math.max(fs * 2.1, fullLines.length * lh + padY * 2);
   const bx = cx - bw / 2, by = cy - bh / 2;
 
-  ctx.translate(cx, cy);
-  ctx.scale(popScale, popScale);
+  if (anim.alpha <= 0.01 || anim.scale <= 0.01) {
+    ctx.restore();
+    return { x: bx, y: by, w: bw, h: bh };
+  }
+
+  ctx.globalAlpha *= anim.alpha;
+  ctx.translate(cx + anim.dx, cy + anim.dy);
+  ctx.scale(anim.scale, anim.scale);
   ctx.translate(-cx, -cy);
 
   ctx.shadowColor = 'rgba(0,0,0,0.48)';
@@ -422,7 +477,6 @@ function drawCalloutBox(ctx, text, cx, cy, ax, ay, style, bg, fg, accent, sizePc
   const textCol = fg || (style === 'cloud' ? '#0f172a' : '#f4f4f6');
 
   if (style === 'cloud') {
-    // Titik pikiran mengarah ke anchor (ax, ay)
     const dx = ax - cx, dy = ay - cy;
     const dist = Math.hypot(dx, dy);
     if (dist > Math.min(bw, bh) * 0.35) {
@@ -443,7 +497,6 @@ function drawCalloutBox(ctx, text, cx, cy, ax, ay, style, bg, fg, accent, sizePc
       }
     }
 
-    // Bangun siluet awan halus dari kumpulan lingkaran di sekeliling kotak teks
     const rx = bw * 0.44, ry = bh * 0.44;
     const bumps = [];
     const nTop = Math.max(3, Math.round(bw / (fs * 1.9)));
@@ -458,7 +511,6 @@ function drawCalloutBox(ctx, text, cx, cy, ax, ay, style, bg, fg, accent, sizePc
     bumps.push([bx + bw * 0.11, cy, bh * 0.38]);
     bumps.push([bx + bw * 0.89, cy, bh * 0.38]);
 
-    // Stroke luar awan dulu, lalu isi agar garis dalam menyatu bersih
     ctx.strokeStyle = borderCol;
     ctx.lineWidth = Math.max(2.6, 3.6 * sc);
     for (const [px, py, r] of bumps) { ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.stroke(); }
@@ -468,14 +520,12 @@ function drawCalloutBox(ctx, text, cx, cy, ax, ay, style, bg, fg, accent, sizePc
     ctx.fill();
     for (const [px, py, r] of bumps) { ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill(); }
   } else {
-    // Bubble Chat dengan ekor panah mengarah ke anchor (ax, ay)
     const r = Math.min(14 * sc, bh / 2.2);
     const dx = ax - cx, dy = ay - cy;
     const dist = Math.hypot(dx, dy);
     const hasTail = dist > Math.min(bw, bh) * 0.42;
 
     if (hasTail) {
-      // Titik pangkal ekor di tepi kotak terdekat ke anchor
       const ang = Math.atan2(dy, dx);
       const ux = Math.cos(ang), uy = Math.sin(ang);
       const baseR = Math.min(bw * 0.42, bh * 0.42);
@@ -503,7 +553,6 @@ function drawCalloutBox(ctx, text, cx, cy, ax, ay, style, bg, fg, accent, sizePc
     ctx.strokeStyle = borderCol;
     ctx.stroke();
 
-    // Tutup sambungan garis ekor di dalam kotak agar mulus
     if (hasTail) {
       roundRectPath(ctx, bx + 1.5, by + 1.5, bw - 3, bh - 3, Math.max(2, r - 1.5));
       ctx.fillStyle = fillCol;
@@ -515,8 +564,8 @@ function drawCalloutBox(ctx, text, cx, cy, ax, ay, style, bg, fg, accent, sizePc
   ctx.fillStyle = textCol;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const totalH = lines.length * lh;
-  lines.forEach((ln, idx) => {
+  const totalH = fullLines.length * lh;
+  dispLines.forEach((ln, idx) => {
     ctx.fillText(ln, cx, cy - totalH / 2 + lh * (idx + 0.5));
   });
   ctx.restore();
@@ -543,18 +592,81 @@ const FIBO_COLORS = {
   1.618: '#ec4899',
 };
 
+// Hitung koordinat label (9 posisi: tl, tc, tr, ml, mc, mr, bl, bc, br) relatif terhadap objek gambar
+function computeLabelPos(pos, kind, x1, y1, cx, cy, sc) {
+  const p = pos || (kind === 'hline' ? 'tr' : kind === 'rect' ? 'tl' : kind === 'fibo' ? 'mr' : 'tc');
+  const minX = Math.min(x1, cx), maxX = Math.max(x1, cx), midX = (x1 + cx) / 2;
+  const minY = Math.min(y1, cy), maxY = Math.max(y1, cy), midY = (y1 + cy) / 2;
+  const h = maxY - minY;
+  const vKey = p[0] || 't', hKey = p[1] || 'c';
+
+  let lx = midX, align = 'center';
+  if (hKey === 'l') { lx = minX + 6 * sc; align = 'left'; }
+  else if (hKey === 'r') { lx = maxX - 6 * sc; align = 'right'; }
+
+  let ly = midY;
+  const insideBox = (kind === 'rect' || kind === 'fibo') && h >= 34 * sc;
+  if (vKey === 't') ly = insideBox ? (minY + 14 * sc) : (minY - 14 * sc);
+  else if (vKey === 'b') ly = insideBox ? (maxY - 14 * sc) : (maxY + 14 * sc);
+  else ly = midY;
+
+  return { lx, ly, align };
+}
+
 export function drawMapping(ctx, d, t, W, H, selected = false) {
   const sc = Math.max(0.75, Math.min(W, H) / 480);
   const kind = d.kind || 'rect';
   const x1 = (d.x1 ?? 0.2) * W, y1 = (d.y1 ?? 0.3) * H;
   const x2 = (d.x2 ?? 0.75) * W, y2 = (kind === 'hline' ? (d.y1 ?? 0.3) : (d.y2 ?? 0.65)) * H;
 
-  const hasMotion = d.motion !== false && (d.motionDur ?? 0.85) > 0.05;
-  const mDur = Math.max(0.05, d.motionDur ?? 0.85);
-  const raw = hasMotion ? (t - (d.start || 0)) / mDur : 1;
-  const p = hasMotion ? easeInOutCubic(clampVal(raw, 0, 1)) : 1;
+  const totalDur = Math.max(0.1, (d.end || 0) - (d.start || 0));
+  const inMotion = d.inMotion || (d.motion === false ? 'none' : 'draw');
+  const outMotion = d.outMotion != null ? d.outMotion : (d.motion === false ? 'none' : 'fade');
+  const inDur = clampVal(d.motionDur ?? 0.85, 0.1, Math.max(0.1, totalDur * 0.75));
+  const outDur = clampVal(d.outDur ?? 0.45, 0.1, Math.max(0.1, totalDur * 0.5));
+  const elIn = t - (d.start || 0);
+  const elOut = (d.end || 0) - t;
 
-  // Hitung posisi saat ini berdasarkan progres animasi
+  let p = 1, shapeAlpha = 1, shapeScale = 1;
+  let curAlpha = 0, isErasing = false;
+
+  // 1. Motion Masuk objek gambar
+  if (inMotion === 'draw') {
+    const rawIn = elIn / inDur;
+    p = easeInOutCubic(clampVal(rawIn, 0, 1));
+    if (rawIn >= -0.02 && rawIn <= 1.24) {
+      if (rawIn < 0.08) curAlpha = clampVal(rawIn / 0.08, 0, 1);
+      else if (rawIn <= 0.96) curAlpha = 1;
+      else curAlpha = clampVal(1 - (rawIn - 0.96) / 0.28, 0, 1);
+    }
+  } else if (inMotion === 'fade') {
+    if (elIn < inDur) shapeAlpha *= easeOutCubic(clampVal(elIn / inDur, 0, 1));
+  } else if (inMotion === 'pop') {
+    if (elIn < inDur) {
+      const u = clampVal(elIn / inDur, 0, 1);
+      shapeAlpha *= clampVal(u * 2.5, 0, 1);
+      shapeScale *= Math.max(0.01, easeOutBack(u));
+    }
+  }
+
+  // 2. Motion Keluar objek gambar (Fade Out / Didelete Hapus Balik / Pop Out)
+  if (outMotion !== 'none' && elOut < outDur) {
+    const uOut = clampVal(elOut / outDur, 0, 1);
+    const eOut = easeInOutCubic(uOut);
+    if (outMotion === 'fade') {
+      shapeAlpha *= eOut;
+    } else if (outMotion === 'pop') {
+      shapeAlpha *= clampVal(uOut * 2.2, 0, 1);
+      shapeScale *= Math.max(0.01, eOut);
+    } else if (outMotion === 'delete') {
+      p = Math.min(p, eOut);
+      isErasing = true;
+      const eCur = uOut > 0.85 ? (1 - uOut) / 0.15 : (uOut < 0.15 ? uOut / 0.15 : 1);
+      curAlpha = Math.max(curAlpha, clampVal(eCur, 0, 1));
+      if (uOut < 0.12) shapeAlpha *= uOut / 0.12;
+    }
+  }
+
   const cx = x1 + (x2 - x1) * p;
   const cy = y1 + (y2 - y1) * p;
 
@@ -562,21 +674,14 @@ export function drawMapping(ctx, d, t, W, H, selected = false) {
   const fillCol = d.fillColor || col;
   const fillAlpha = d.fillAlpha ?? 0.20;
   const lw = Math.max(1.5, (d.lineWidth ?? 2.5) * sc);
-
-  // Kursor terlihat selama menggambar dan memudar mulus sesaat setelah selesai
-  let curAlpha = 0;
-  if (hasMotion && raw >= -0.02 && raw <= 1.25) {
-    if (raw < 0.08) curAlpha = clampVal(raw / 0.08, 0, 1);
-    else if (raw <= 0.96) curAlpha = 1;
-    else curAlpha = clampVal(1 - (raw - 0.96) / 0.29, 0, 1);
-  }
+  const centerX = (x1 + x2) / 2, centerY = (y1 + y2) / 2;
 
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Saat selected di preview, tampilkan garis panduan target tipis agar selalu mudah diedit meski di awal animasi
-  if (selected && p < 0.99 && kind !== 'callout') {
+  // Garis panduan tipis saat dipilih di preview (memudahkan edit posisi meski di awal/akhir animasi)
+  if (selected && (p < 0.99 || shapeAlpha < 0.5) && kind !== 'callout') {
     ctx.save();
     ctx.setLineDash([5 * sc, 4 * sc]);
     ctx.strokeStyle = 'rgba(255,255,255,0.28)';
@@ -584,7 +689,7 @@ export function drawMapping(ctx, d, t, W, H, selected = false) {
     if (kind === 'rect' || kind === 'fibo') ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
     else if (kind === 'circle') {
       ctx.beginPath();
-      ctx.ellipse((x1 + x2) / 2, (y1 + y2) / 2, Math.max(2, Math.abs(x2 - x1) / 2), Math.max(2, Math.abs(y2 - y1) / 2), 0, 0, Math.PI * 2);
+      ctx.ellipse(centerX, centerY, Math.max(2, Math.abs(x2 - x1) / 2), Math.max(2, Math.abs(y2 - y1) / 2), 0, 0, Math.PI * 2);
       ctx.stroke();
     } else {
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
@@ -592,186 +697,190 @@ export function drawMapping(ctx, d, t, W, H, selected = false) {
     ctx.restore();
   }
 
-  let anchorX = (x1 + x2) / 2, anchorY = (y1 + y2) / 2;
+  let anchorX = centerX, anchorY = centerY;
 
-  if (kind === 'rect') {
-    const rx = Math.min(x1, cx), ry = Math.min(y1, cy);
-    const rw = Math.abs(cx - x1), rh = Math.abs(cy - y1);
-    if (rw > 0.5 && rh > 0.5) {
-      ctx.fillStyle = hexToRgba(fillCol, fillAlpha);
-      ctx.fillRect(rx, ry, rw, rh);
-      ctx.strokeStyle = col;
-      ctx.lineWidth = lw;
-      if (d.dashed) ctx.setLineDash([8 * sc, 5 * sc]);
-      ctx.strokeRect(rx, ry, rw, rh);
-      ctx.setLineDash([]);
+  if (shapeAlpha > 0.01 && shapeScale > 0.01 && kind !== 'callout') {
+    ctx.save();
+    ctx.globalAlpha *= shapeAlpha;
+    if (Math.abs(shapeScale - 1) > 0.001) {
+      ctx.translate(centerX, centerY);
+      ctx.scale(shapeScale, shapeScale);
+      ctx.translate(-centerX, -centerY);
     }
-    if (d.label && p > 0.35) {
-      ctx.save();
-      ctx.globalAlpha = clampVal((p - 0.35) / 0.35, 0, 1);
-      drawBadgePill(ctx, d.label, rx + 6 * sc, ry + Math.min(rh / 2, 15 * sc), hexToRgba(col, 0.92), '#09090b', sc, 'left');
-      ctx.restore();
-    }
-    anchorX = (x1 + x2) / 2; anchorY = Math.min(y1, y2);
-  } else if (kind === 'trend' || kind === 'hline' || kind === 'arrow') {
-    if (Math.hypot(cx - x1, cy - y1) > 0.5) {
-      ctx.strokeStyle = col;
-      ctx.lineWidth = lw;
-      if (d.dashed) ctx.setLineDash([9 * sc, 6 * sc]);
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(cx, cy);
-      ctx.stroke();
-      ctx.setLineDash([]);
 
-      // Titik awal kecil
-      ctx.beginPath();
-      ctx.arc(x1, y1, Math.max(2.5, lw * 1.15), 0, Math.PI * 2);
-      ctx.fillStyle = col;
-      ctx.fill();
-
-      if (kind === 'arrow') {
-        const ang = Math.atan2(cy - y1, cx - x1);
-        const hl = Math.max(10 * sc, lw * 4.5);
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx - hl * Math.cos(ang - 0.45), cy - hl * Math.sin(ang - 0.45));
-        ctx.lineTo(cx - hl * Math.cos(ang + 0.45), cy - hl * Math.sin(ang + 0.45));
-        ctx.closePath();
-        ctx.fillStyle = col;
-        ctx.fill();
-      } else if (p > 0.95) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, Math.max(2.5, lw * 1.15), 0, Math.PI * 2);
-        ctx.fillStyle = col;
-        ctx.fill();
+    if (kind === 'rect') {
+      const rx = Math.min(x1, cx), ry = Math.min(y1, cy);
+      const rw = Math.abs(cx - x1), rh = Math.abs(cy - y1);
+      if (rw > 0.5 && rh > 0.5) {
+        ctx.fillStyle = hexToRgba(fillCol, fillAlpha);
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = lw;
+        if (d.dashed) ctx.setLineDash([8 * sc, 5 * sc]);
+        ctx.strokeRect(rx, ry, rw, rh);
+        ctx.setLineDash([]);
       }
-    }
-    if (d.label && p > 0.4) {
-      ctx.save();
-      ctx.globalAlpha = clampVal((p - 0.4) / 0.35, 0, 1);
-      const lx = kind === 'hline' ? Math.max(x1, cx) - 4 * sc : (x1 + cx) / 2;
-      const ly = kind === 'hline' ? y1 - 14 * sc : (y1 + cy) / 2 - 14 * sc;
-      drawBadgePill(ctx, d.label, lx, ly, hexToRgba(col, 0.94), '#09090b', sc, kind === 'hline' ? 'right' : 'center');
-      ctx.restore();
-    }
-    anchorX = (x1 + x2) / 2; anchorY = (y1 + y2) / 2;
-  } else if (kind === 'circle') {
-    const ecx = (x1 + cx) / 2, ecy = (y1 + cy) / 2;
-    const rx = Math.abs(cx - x1) / 2, ry = Math.abs(cy - y1) / 2;
-    if (rx > 1 && ry > 1) {
-      ctx.beginPath();
-      ctx.ellipse(ecx, ecy, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fillStyle = hexToRgba(fillCol, fillAlpha);
-      ctx.fill();
-      ctx.strokeStyle = col;
-      ctx.lineWidth = lw;
-      if (d.dashed) ctx.setLineDash([8 * sc, 5 * sc]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-    if (d.label && p > 0.45) {
-      ctx.save();
-      ctx.globalAlpha = clampVal((p - 0.45) / 0.35, 0, 1);
-      drawBadgePill(ctx, d.label, ecx, ecy - ry - 13 * sc, hexToRgba(col, 0.94), '#09090b', sc, 'center');
-      ctx.restore();
-    }
-    anchorX = (x1 + x2) / 2; anchorY = Math.min(y1, y2);
-  } else if (kind === 'fibo') {
-    const left = Math.min(x1, cx), right = Math.max(x1, cx);
-    const spanW = right - left;
-    const levels = parseFiboLevels(d.fiboLevels);
-    const inv = !!d.fiboInvert;
-    const yOf = lv => inv ? (y1 + (cy - y1) * lv) : (cy + (y1 - cy) * lv);
-
-    if (spanW > 2 || Math.abs(cy - y1) > 2) {
-      // Golden Zone fill (0.5 - 0.618 - 0.786)
-      if (d.fiboZone !== false) {
-        const ya = yOf(0.5), yb = yOf(0.618), yc = yOf(0.786);
-        ctx.fillStyle = hexToRgba(fillCol || '#c5a46d', Math.min(0.45, fillAlpha + 0.04));
-        ctx.fillRect(left, Math.min(ya, yb), spanW, Math.abs(yb - ya));
-        ctx.fillStyle = hexToRgba(fillCol || '#c5a46d', Math.max(0.06, fillAlpha * 0.65));
-        ctx.fillRect(left, Math.min(yb, yc), spanW, Math.abs(yc - yb));
+      if (d.label && p > 0.3) {
+        ctx.save();
+        ctx.globalAlpha *= clampVal((p - 0.3) / 0.35, 0, 1);
+        const lp = computeLabelPos(d.labelPos, kind, x1, y1, cx, cy, sc);
+        drawBadgePill(ctx, d.label, lp.lx, lp.ly, hexToRgba(col, 0.92), '#09090b', sc, lp.align);
+        ctx.restore();
       }
-
-      // Garis diagonal panduan Swing A -> Swing B
-      ctx.save();
-      ctx.setLineDash([5 * sc, 5 * sc]);
-      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = Math.max(1, 1.3 * sc);
-      ctx.beginPath();
-      ctx.moveTo(x1, y1); ctx.lineTo(cx, cy);
-      ctx.stroke();
-      ctx.restore();
-
-      const fs = Math.max(9, Math.round(10.5 * sc));
-      ctx.font = `700 ${fs}px ${FONTS.mono}`;
-      ctx.textBaseline = 'bottom';
-
-      for (const lv of levels) {
-        const ly = yOf(lv);
-        if (ly < -40 || ly > H + 40) continue;
-        const lCol = FIBO_COLORS[lv] || col;
-        const isKey = lv === 0.618 || lv === 0.5 || lv === 0.786;
-        ctx.strokeStyle = lCol;
-        ctx.lineWidth = isKey ? Math.max(1.6, lw * 0.9) : Math.max(1, lw * 0.62);
+      anchorX = centerX; anchorY = Math.min(y1, y2);
+    } else if (kind === 'trend' || kind === 'hline' || kind === 'arrow') {
+      if (Math.hypot(cx - x1, cy - y1) > 0.5) {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = lw;
+        if (d.dashed) ctx.setLineDash([9 * sc, 6 * sc]);
         ctx.beginPath();
-        ctx.moveTo(left, ly);
-        ctx.lineTo(right, ly);
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(cx, cy);
         ctx.stroke();
+        ctx.setLineDash([]);
 
-        if (spanW > 24) {
-          const txt = String(lv);
-          ctx.fillStyle = 'rgba(9,9,11,0.68)';
-          const tw = ctx.measureText(txt).width;
-          ctx.fillRect(left + 3 * sc, ly - fs - 2, tw + 6, fs + 2);
-          ctx.fillStyle = lCol;
-          ctx.textAlign = 'left';
-          ctx.fillText(txt, left + 6 * sc, ly - 1);
+        ctx.beginPath();
+        ctx.arc(x1, y1, Math.max(2.5, lw * 1.15), 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+
+        if (kind === 'arrow') {
+          const ang = Math.atan2(cy - y1, cx - x1);
+          const hl = Math.max(10 * sc, lw * 4.5);
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(cx - hl * Math.cos(ang - 0.45), cy - hl * Math.sin(ang - 0.45));
+          ctx.lineTo(cx - hl * Math.cos(ang + 0.45), cy - hl * Math.sin(ang + 0.45));
+          ctx.closePath();
+          ctx.fillStyle = col;
+          ctx.fill();
+        } else if (p > 0.95) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, Math.max(2.5, lw * 1.15), 0, Math.PI * 2);
+          ctx.fillStyle = col;
+          ctx.fill();
         }
       }
+      if (d.label && p > 0.35) {
+        ctx.save();
+        ctx.globalAlpha *= clampVal((p - 0.35) / 0.35, 0, 1);
+        const lp = computeLabelPos(d.labelPos, kind, x1, y1, cx, cy, sc);
+        drawBadgePill(ctx, d.label, lp.lx, lp.ly, hexToRgba(col, 0.94), '#09090b', sc, lp.align);
+        ctx.restore();
+      }
+      anchorX = centerX; anchorY = centerY;
+    } else if (kind === 'circle') {
+      const ecx = (x1 + cx) / 2, ecy = (y1 + cy) / 2;
+      const rx = Math.abs(cx - x1) / 2, ry = Math.abs(cy - y1) / 2;
+      if (rx > 1 && ry > 1) {
+        ctx.beginPath();
+        ctx.ellipse(ecx, ecy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fillStyle = hexToRgba(fillCol, fillAlpha);
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = lw;
+        if (d.dashed) ctx.setLineDash([8 * sc, 5 * sc]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (d.label && p > 0.4) {
+        ctx.save();
+        ctx.globalAlpha *= clampVal((p - 0.4) / 0.35, 0, 1);
+        const lp = computeLabelPos(d.labelPos, kind, x1, y1, cx, cy, sc);
+        drawBadgePill(ctx, d.label, lp.lx, lp.ly, hexToRgba(col, 0.94), '#09090b', sc, lp.align);
+        ctx.restore();
+      }
+      anchorX = centerX; anchorY = Math.min(y1, y2);
+    } else if (kind === 'fibo') {
+      const left = Math.min(x1, cx), right = Math.max(x1, cx);
+      const spanW = right - left;
+      const levels = parseFiboLevels(d.fiboLevels);
+      const inv = !!d.fiboInvert;
+      const yOf = lv => inv ? (y1 + (cy - y1) * lv) : (cy + (y1 - cy) * lv);
 
-      // Titik Swing A & B
-      ctx.fillStyle = col;
-      ctx.beginPath(); ctx.arc(x1, y1, 3.5 * sc, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(cx, cy, 3.5 * sc, 0, Math.PI * 2); ctx.fill();
+      if (spanW > 2 || Math.abs(cy - y1) > 2) {
+        if (d.fiboZone !== false) {
+          const ya = yOf(0.5), yb = yOf(0.618), yc = yOf(0.786);
+          ctx.fillStyle = hexToRgba(fillCol || '#c5a46d', Math.min(0.45, fillAlpha + 0.04));
+          ctx.fillRect(left, Math.min(ya, yb), spanW, Math.abs(yb - ya));
+          ctx.fillStyle = hexToRgba(fillCol || '#c5a46d', Math.max(0.06, fillAlpha * 0.65));
+          ctx.fillRect(left, Math.min(yb, yc), spanW, Math.abs(yc - yb));
+        }
+
+        ctx.save();
+        ctx.setLineDash([5 * sc, 5 * sc]);
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        ctx.lineWidth = Math.max(1, 1.3 * sc);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1); ctx.lineTo(cx, cy);
+        ctx.stroke();
+        ctx.restore();
+
+        const fs = Math.max(9, Math.round(10.5 * sc));
+        ctx.font = `700 ${fs}px ${FONTS.mono}`;
+        ctx.textBaseline = 'bottom';
+
+        for (const lv of levels) {
+          const ly = yOf(lv);
+          if (ly < -40 || ly > H + 40) continue;
+          const lCol = FIBO_COLORS[lv] || col;
+          const isKey = lv === 0.618 || lv === 0.5 || lv === 0.786;
+          ctx.strokeStyle = lCol;
+          ctx.lineWidth = isKey ? Math.max(1.6, lw * 0.9) : Math.max(1, lw * 0.62);
+          ctx.beginPath();
+          ctx.moveTo(left, ly);
+          ctx.lineTo(right, ly);
+          ctx.stroke();
+
+          if (spanW > 24) {
+            const txt = String(lv);
+            ctx.fillStyle = 'rgba(9,9,11,0.68)';
+            const tw = ctx.measureText(txt).width;
+            ctx.fillRect(left + 3 * sc, ly - fs - 2, tw + 6, fs + 2);
+            ctx.fillStyle = lCol;
+            ctx.textAlign = 'left';
+            ctx.fillText(txt, left + 6 * sc, ly - 1);
+          }
+        }
+
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(x1, y1, 3.5 * sc, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(cx, cy, 3.5 * sc, 0, Math.PI * 2); ctx.fill();
+      }
+      if (d.label && p > 0.4) {
+        const lp = computeLabelPos(d.labelPos, kind, x1, y1, cx, cy, sc);
+        drawBadgePill(ctx, d.label, lp.lx, lp.ly, hexToRgba(col, 0.94), '#09090b', sc, lp.align);
+      }
+      anchorX = centerX; anchorY = yOf(0.618);
     }
-    if (d.label && p > 0.45) {
-      drawBadgePill(ctx, d.label, right - 4 * sc, yOf(0.618), hexToRgba(col, 0.94), '#09090b', sc, 'right');
-    }
-    anchorX = (x1 + x2) / 2; anchorY = yOf(0.618);
+    ctx.restore();
   } else if (kind === 'callout') {
     anchorX = x1; anchorY = y1;
   }
 
-  // Bubble Chat / Awan (berdiri sendiri untuk kind==='callout' ATAU menempel di gambar mana pun bila d.note terisi)
+  // 3. Bubble Chat / Awan dengan Animasi Masuk & Keluar penuh
   let noteBox = null;
   const noteTxt = String(d.note || (kind === 'callout' ? d.label : '') || '').trim();
   if (noteTxt) {
     const nx = (kind === 'callout' ? (d.x2 ?? 0.5) : (d.noteX ?? clampVal((d.x1 + d.x2) / 2, 0.18, 0.82))) * W;
     const ny = (kind === 'callout' ? (d.y2 ?? 0.25) : (d.noteY ?? clampVal(Math.min(d.y1, d.y2) - 0.12, 0.12, 0.88))) * H;
-    let pop = 1;
-    if (hasMotion) {
-      const noteStart = kind === 'callout' ? 0 : 0.72;
-      const noteProg = clampVal((raw - noteStart) / 0.36, 0, 1);
-      pop = noteProg <= 0 ? 0 : easeOutBack(noteProg);
-    }
-    if (pop > 0.01) {
-      noteBox = drawCalloutBox(
-        ctx, noteTxt, nx, ny, anchorX, anchorY,
-        d.noteStyle || 'bubble', d.noteBg, d.noteColor, col, d.noteSize || 3.4, pop, W, H
-      );
-    }
+    const nIn = d.noteAnimIn || (inMotion === 'none' ? 'none' : 'pop');
+    const nOut = d.noteAnimOut != null ? d.noteAnimOut : (outMotion === 'none' ? 'none' : (outMotion === 'delete' ? 'delete' : 'fade'));
+    const nDur = clampVal(d.noteAnimDur ?? 0.38, 0.1, Math.max(0.1, totalDur * 0.45));
+    const nStart = (kind === 'callout' || inMotion !== 'draw') ? (d.start || 0) : ((d.start || 0) + inDur * 0.68);
+    const nAnim = computeBoxAnim(noteTxt, t, nStart, d.end || (nStart + 1), nIn, nOut, nDur, W, H);
+    noteBox = drawCalloutBox(
+      ctx, noteTxt, nAnim.dispText, nx, ny, anchorX, anchorY,
+      d.noteStyle || 'bubble', d.noteBg, d.noteColor, col, d.noteSize || 3.4, nAnim, W, H
+    );
   }
 
-  // Gambar Kursor Auto-Motion (Telunjuk / Pointer / Crosshair)
-  if (curAlpha > 0.01) {
-    const curX = kind === 'callout' ? x1 : cx;
-    const curY = kind === 'callout' ? y1 : cy;
-    drawMotionCursor(ctx, curX, curY, d.cursor || 'finger', sc, curAlpha, raw < 0.98, col);
+  // 4. Kursor Auto-Motion (Menyeret saat Masuk / Menghapus Balik saat Delete Keluar)
+  if (curAlpha > 0.01 && kind !== 'callout') {
+    drawMotionCursor(ctx, cx, cy, d.cursor || 'finger', sc, curAlpha, isErasing || (elIn / inDur) < 0.98, col, isErasing);
   }
 
-  // Handle edit (hanya saat dipilih di pratinjau, tidak pernah muncul saat ekspor)
+  // 5. Handle Edit (hanya di pratinjau saat dipilih)
   if (selected) {
     const drawH = (hx, hy, c) => {
       ctx.save();
@@ -800,35 +909,52 @@ export function drawMapping(ctx, d, t, W, H, selected = false) {
   };
 }
 
-/* ---------------- teks ---------------- */
-export function textMetrics(ctx, t, W, H) {
+/* ---------------- teks (dukungan align kiri/tengah/kanan + animasi masuk & keluar) ---------------- */
+export function textMetrics(ctx, t, W, H, overrideText = null) {
   const px = Math.max(8, (t.size / 100) * H);
   ctx.font = `${t.bold ? 700 : 500} ${px}px ${FONTS[t.font] || FONTS.sans}`;
-  const lines = String(t.text || '').split('\n');
+  const lines = String(overrideText ?? t.text ?? '').split('\n');
   const lh = px * 1.25;
   let w = 0; for (const ln of lines) w = Math.max(w, ctx.measureText(ln).width);
   const pad = px * 0.35, h = lines.length * lh;
-  const cx = t.x * W, cy = t.y * H;
-  return { px, lines, lh, pad, cx, cy, w, h, box: { x: cx - w / 2 - pad, y: cy - h / 2 - pad / 2, w: w + pad * 2, h: h + pad } };
+  const align = t.align || 'center';
+  const ax = t.x * W, cy = t.y * H;
+  const cx = align === 'left' ? ax + w / 2 : (align === 'right' ? ax - w / 2 : ax);
+  const boxX = align === 'left' ? ax - pad : (align === 'right' ? ax - w - pad : ax - w / 2 - pad);
+  return { px, lines, lh, pad, ax, cx, cy, w, h, align, box: { x: boxX, y: cy - h / 2 - pad / 2, w: w + pad * 2, h: h + pad } };
 }
-export function drawText(ctx, t, W, H) {
-  const m = textMetrics(ctx, t, W, H);
+
+export function drawText(ctx, t, W, H, curTime = null) {
+  const fullM = textMetrics(ctx, t, W, H);
+  const anim = computeBoxAnim(t.text, curTime, t.start, t.end, t.animIn || 'none', t.animOut || 'none', t.animDur ?? 0.35, W, H);
+  if (anim.alpha <= 0.01 || anim.scale <= 0.01) return fullM.box;
+
+  const dispLines = String(anim.dispText || '').split('\n');
   ctx.save();
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.globalAlpha *= anim.alpha;
+  ctx.translate(fullM.cx + anim.dx, fullM.cy + anim.dy);
+  ctx.scale(anim.scale, anim.scale);
+  ctx.translate(-fullM.cx, -fullM.cy);
+
+  ctx.font = `${t.bold ? 700 : 500} ${fullM.px}px ${FONTS[t.font] || FONTS.sans}`;
+  ctx.textAlign = fullM.align;
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+
   if (t.bg) {
     ctx.fillStyle = t.bgColor || 'rgba(0,0,0,.6)';
-    const b = m.box, r = m.px * 0.25;
-    ctx.beginPath();
-    ctx.moveTo(b.x + r, b.y); ctx.arcTo(b.x + b.w, b.y, b.x + b.w, b.y + b.h, r); ctx.arcTo(b.x + b.w, b.y + b.h, b.x, b.y + b.h, r);
-    ctx.arcTo(b.x, b.y + b.h, b.x, b.y, r); ctx.arcTo(b.x, b.y, b.x + b.w, b.y, r); ctx.closePath(); ctx.fill();
+    const b = fullM.box, r = fullM.px * 0.25;
+    roundRectPath(ctx, b.x, b.y, b.w, b.h, r);
+    ctx.fill();
   }
-  m.lines.forEach((ln, i) => {
-    const y = m.cy - m.h / 2 + m.lh * (i + 0.5);
-    if (!t.bg) { ctx.lineWidth = m.px / 7; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(ln, m.cx, y); }
-    ctx.fillStyle = t.color || '#fff'; ctx.fillText(ln, m.cx, y);
+  dispLines.forEach((ln, i) => {
+    const y = fullM.cy - fullM.h / 2 + fullM.lh * (i + 0.5);
+    if (!t.bg) { ctx.lineWidth = fullM.px / 7; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(ln, fullM.ax, y); }
+    ctx.fillStyle = t.color || '#fff';
+    ctx.fillText(ln, fullM.ax, y);
   });
   ctx.restore();
-  return m.box;
+  return fullM.box;
 }
 
 /* ---------------- sumber media (satu Input per media; aman untuk solid & gambar) ---------------- */
@@ -1182,14 +1308,7 @@ export function buildSplitLayoutFromFaces(faces, opts = {}) {
   const topRatio = clampVal(opts.topRatio ?? 0.38, 0.22, 0.6);
   const fallback = SPLIT_PRESETS[opts.fallback || 'bottom-right'] || SPLIT_PRESETS['bottom-right'];
   if (!Array.isArray(faces) || !faces.length) {
-    return {
-      topRatio,
-      swap: false,
-      divider: '#09090b',
-      cam: { ...fallback.cam },
-      game: { ...fallback.game },
-      detected: false,
-    };
+    return { topRatio, swap: false, divider: '#09090b', cam: { ...fallback.cam }, game: { ...fallback.game }, detected: false };
   }
 
   const med = arr => { const s = arr.slice().sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
@@ -1232,9 +1351,8 @@ export function buildPodcastTrack(samples, opts = {}) {
   for (const s of samples || []) {
     const fs = s.faces || [];
     let targetCx = lastCx;
-    if (fs.length === 1) {
-      targetCx = fs[0].x + fs[0].w / 2;
-    } else if (fs.length >= 2) {
+    if (fs.length === 1) targetCx = fs[0].x + fs[0].w / 2;
+    else if (fs.length >= 2) {
       const best = fs.slice().sort((a, b) => (b.w * b.h) - (a.w * a.h))[0];
       targetCx = best.x + best.w / 2;
     }
@@ -1254,9 +1372,7 @@ export function buildPodcastTrack(samples, opts = {}) {
   for (let i = 1; i < raw.length; i++) {
     const prev = track[track.length - 1];
     const cur = raw[i];
-    if (Math.abs(cur.ox - prev.ox) >= 0.14 && (cur.t - prev.t) >= minHoldSec) {
-      track.push(cur);
-    }
+    if (Math.abs(cur.ox - prev.ox) >= 0.14 && (cur.t - prev.t) >= minHoldSec) track.push(cur);
   }
   return track;
 }
@@ -1276,8 +1392,7 @@ export function findLocalViralCandidates(segments, hypeData = [], opts = {}) {
   const cands = [];
   for (let i = 0; i < segments.length; i++) {
     const start = segments[i].start;
-    let text = '';
-    let hookText = '';
+    let text = '', hookText = '';
     for (let j = i; j < segments.length; j++) {
       const seg = segments[j];
       const d = seg.end - start;
@@ -1440,7 +1555,7 @@ export async function renderProject(p, media, opts = {}, onProgress = () => {}, 
       if (bm) drawOverlay(ctx, bm, bm.width || bm.naturalWidth, bm.height || bm.naturalHeight, o, W, H);
     }
     for (const dr of draws) if (t >= dr.start && t < dr.end) drawMapping(ctx, dr, t, W, H, false);
-    for (const tx of texts) if (t >= tx.start && t < tx.end) drawText(ctx, tx, W, H);
+    for (const tx of texts) if (t >= tx.start && t < tx.end) drawText(ctx, tx, W, H, t);
     await vsrc.add(t, dur);
     frame++;
     if (frame % 5 === 0) onProgress(Math.min(0.85, (frame / totalFrames) * (withAudio ? 0.85 : 0.98)), 'Render video');
