@@ -801,6 +801,29 @@ video.res{width:100%;max-height:220px;border-radius:8px;background:#000;border:1
 .tp .zs{width:96px;accent-color:var(--g);height:20px;flex:0 0 96px}
 .tp .zv{font:600 .62rem 'JetBrains Mono',monospace;color:var(--t2);min-width:42px;text-align:center}
 .tp .ib.on{background:var(--g);color:#042f2e;border-color:transparent}
+
+/* ================= GRID 9 POSISI (TENGAH / KIRI / KANAN / 4 POJOK) ================= */
+.pos9{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:4px;
+  margin:4px 0 10px;
+}
+.pos9 button{
+  height:26px;
+  border-radius:6px;
+  background:var(--s2);
+  border:1px solid var(--b);
+  font-size:.63rem;
+  font-weight:700;
+  color:var(--t2);
+  padding:0 4px;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.pos9 button:hover{background:var(--s4);border-color:var(--b2);color:var(--t1)}
+.pos9 button.on{background:rgba(16,185,129,.18);border-color:var(--g);color:#6ee7b7}
 </style>
 </head>
 <body>
@@ -894,6 +917,8 @@ video.res{width:100%;max-height:220px;border-radius:8px;background:#000;border:1
 <input type="file" id="srt-file" accept=".srt,.vtt,text/plain" hidden/>
 <input type="file" id="rep-file" accept="video/*,image/*" hidden/>
 <input type="file" id="batch-rep-file" accept="video/*,image/*" multiple hidden/>
+
+
 <script type="module">
 import {
   FONTS, SPLIT_PRESETS, drawText, drawOverlay, drawVideoFrame, drawMapping, videoLayout, clipLen,
@@ -901,7 +926,6 @@ import {
   extractAudioChunksForAI, sampleMediaFrames, buildSplitLayoutFromFaces, buildPodcastTrack, findLocalViralCandidates,
   refineWordTimes
 } from '/vendor/editor-core.mjs';
-// === AKHIR PART 1/3 (Lanjutkan menempel Part 2/3 tepat di bawah baris ini) ===
 
 /* ================= KOLEKSI FONT SOSIAL MEDIA POPULER ================= */
 const SOCIAL_FONTS = {
@@ -939,6 +963,60 @@ const FONT_LABELS = {
 function fontOptionsHtml(selectedFont) {
   const keys = [...new Set([...Object.keys(SOCIAL_FONTS), ...Object.keys(FONTS)])];
   return keys.map(f => `<option value="${esc(f)}" ${selectedFont === f ? 'selected' : ''}>${esc(FONT_LABELS[f] || f)}</option>`).join('');
+}
+
+/* ================= PRESET ANIMASI & GRID 9 POSISI ================= */
+const ANIM_IN_OPTS=[
+  ['none','Tanpa Animasi'],
+  ['fade','✨ Fade In (Muncul Halus)'],
+  ['pop','💥 Pop Up (Memantul)'],
+  ['slide-up','⬆ Geser Naik'],
+  ['slide-down','⬇ Geser Turun'],
+  ['slide-left','⬅ Geser dari Kanan'],
+  ['slide-right','➡ Geser dari Kiri'],
+  ['type','⌨️ Ketik (Typewriter)']
+];
+const ANIM_OUT_OPTS=[
+  ['none','Langsung Hilang'],
+  ['fade','🌫 Fade Out (Memudar)'],
+  ['delete','⌫ Didelete (Hapus Mundur)'],
+  ['pop','📉 Pop Out (Mengecil)'],
+  ['slide-up','⬆ Geser Keluar Atas'],
+  ['slide-down','⬇ Geser Keluar Bawah'],
+  ['slide-left','⬅ Geser Keluar Kiri'],
+  ['slide-right','➡ Geser Keluar Kanan']
+];
+const MAP_IN_OPTS=[
+  ['draw','👆 Tarik Kursor (Auto-Draw)'],
+  ['fade','✨ Fade In (Muncul Halus)'],
+  ['pop','💥 Pop In (Memantul)'],
+  ['none','Tanpa Animasi (Statis)']
+];
+const MAP_OUT_OPTS=[
+  ['fade','🌫 Fade Out (Memudar)'],
+  ['delete','⌫ Didelete (Hapus Balik + Kursor)'],
+  ['pop','📉 Pop Out (Mengecil)'],
+  ['none','Langsung Hilang']
+];
+const POS9_LIST=[
+  ['tl','↖ Atas Kiri',0.06,0.12,'left'],
+  ['tc','⬆ Atas Tengah',0.50,0.12,'center'],
+  ['tr','↗ Atas Kanan',0.94,0.12,'right'],
+  ['ml','⬅ Kiri Tengah',0.06,0.50,'left'],
+  ['mc','⏺ Tengah',0.50,0.50,'center'],
+  ['mr','➡ Kanan Tengah',0.94,0.50,'right'],
+  ['bl','↙ Bawah Kiri',0.06,0.86,'left'],
+  ['bc','⬇ Bawah Tengah',0.50,0.86,'center'],
+  ['br','↘ Bawah Kanan',0.94,0.86,'right']
+];
+function optsHtml(arr, sel){return arr.map(([v,l])=>`<option value="${v}" ${sel===v?'selected':''}>${esc(l)}</option>`).join('')}
+function pos9Html(attr, activeKey=''){
+  return `<div class="pos9">${POS9_LIST.map(([k,l])=>`<button type="button" class="${activeKey===k?'on':''}" data-${attr}="${k}">${l}</button>`).join('')}</div>`;
+}
+function guessPos9(x,y){
+  const hk=x<0.32?'l':(x>0.68?'r':'c');
+  const vk=y<0.32?'t':(y>0.68?'b':'m');
+  return vk+hk;
 }
 
 const $=id=>document.getElementById(id);
@@ -1017,7 +1095,7 @@ const bc={
 };
 let pendingReplaceClipId=null;
 
-/* ================= STATE CHART MAPPING & AUTO-MOTION ================= */
+/* ================= STATE CHART MAPPING & AUTO-MOTION (MASUK + KELUAR) ================= */
 const MAP_TOOLS={
   rect:{name:'Rectangle / Zone',ico:'▭',desc:'Kotak OB / FVG / Supply & Demand'},
   hline:{name:'Garis HRL / LRL / SSL / BSL',ico:'━',desc:'Garis horizontal likuiditas & struktur'},
@@ -1040,21 +1118,27 @@ const MAP_PRESETS=[
   {id:'demand',label:'Demand',kind:'rect',color:'#10b981',dashed:false}
 ];
 const mp={
-  tool:null,          // null = pilih/geser | 'rect' | 'hline' | 'trend' | 'fibo' | 'arrow' | 'circle' | 'callout'
+  tool:null,
   label:'',
+  labelPos:'',
   color:'#c5a46d',
   fillAlpha:0.20,
   lineWidth:2.5,
   dashed:false,
   dur:4.0,
-  motion:true,
+  inMotion:'draw',      // 'draw' | 'fade' | 'pop' | 'none'
+  outMotion:'fade',     // 'fade' | 'delete' | 'pop' | 'none'
   motionDur:0.9,
-  cursor:'finger',    // 'finger' | 'pointer' | 'crosshair' | 'none'
+  outDur:0.45,
+  cursor:'finger',      // 'finger' | 'pointer' | 'crosshair' | 'none'
   fiboLevels:'0, 0.382, 0.5, 0.618, 0.786, 1, 1.272, 1.618',
   fiboZone:true,
   fiboInvert:false,
   note:'',
-  noteStyle:'bubble', // 'bubble' | 'cloud'
+  noteStyle:'bubble',   // 'bubble' | 'cloud'
+  noteAnimIn:'pop',
+  noteAnimOut:'fade',
+  noteAnimDur:0.38,
   noteBg:'#111317',
   noteColor:'#f4f4f6',
   noteSize:3.4,
@@ -1149,7 +1233,7 @@ function autoCorrectText(text, glossaryStr){
   }).join('\n');
 }
 
-/* ================= IndexedDB (GUARD FILE BESAR 30-60 MENIT) ================= */
+/* ================= IndexedDB ================= */
 const MAX_IDB_BYTES = 180 * 1024 * 1024;
 const idb={db:null,
   open(){return new Promise(res=>{try{const r=indexedDB.open('vdl_editor',1);r.onupgradeneeded=()=>r.result.createObjectStore('media',{keyPath:'id'});r.onsuccess=()=>{this.db=r.result;res()};r.onerror=()=>res()}catch{res()}})},
@@ -1307,7 +1391,7 @@ function removeMedia(mid){
   afterEdit();
 }
 
-/* ================= AMBIL MEDIA DARI SERVER (LINK / PENCARIAN / ANTREAN) ================= */
+/* ================= AMBIL MEDIA DARI SERVER ================= */
 async function fetchBlob(url,onProg,signal){
   const r=await fetch(url,{signal});
   if(!r.ok)throw new Error('Unduh gagal (HTTP '+r.status+')');
@@ -1422,14 +1506,21 @@ function makeMappingObj(kind, x1, y1, x2, y2, overrides={}){
     lineWidth:mp.lineWidth??2.5,
     dashed:!!mp.dashed,
     label:kind==='callout'?'':(mp.label||''),
-    motion:!!mp.motion,
-    motionDur:clamp(mp.motionDur??0.9,0.15,4),
+    labelPos:mp.labelPos||'',
+    inMotion:mp.inMotion||'draw',
+    outMotion:mp.outMotion||'fade',
+    motion:mp.inMotion!=='none',
+    motionDur:clamp(mp.motionDur??0.9,0.1,4),
+    outDur:clamp(mp.outDur??0.45,0.1,3),
     cursor:mp.cursor||'finger',
     fiboLevels:mp.fiboLevels||'0, 0.382, 0.5, 0.618, 0.786, 1, 1.272, 1.618',
     fiboZone:mp.fiboZone!==false,
     fiboInvert:!!mp.fiboInvert,
     note:defNote,
     noteStyle:nStyle,
+    noteAnimIn:mp.noteAnimIn||'pop',
+    noteAnimOut:mp.noteAnimOut||'fade',
+    noteAnimDur:clamp(mp.noteAnimDur??0.38,0.1,2),
     noteX:+clamp((nx1+nx2)/2,0.18,0.82).toFixed(4),
     noteY:+clamp(Math.min(ny1,ny2)-0.12,0.12,0.86).toFixed(4),
     noteBg:nBg,
@@ -1438,13 +1529,14 @@ function makeMappingObj(kind, x1, y1, x2, y2, overrides={}){
     ...overrides
   };
 }
-function replayMappingMotion(dId){
-  const d=(S.p.d||[]).find(x=>x.id===dId);
-  if(!d)return;
-  S.t=clamp(d.start,0,Math.max(dur(),d.end));
+function replayClipMotion(k, id){
+  const it=listOf(k).find(x=>x.id===id);
+  if(!it)return;
+  S.t=clamp(it.start,0,Math.max(dur(),it.end));
   seekPending=true;
   play();
 }
+function replayMappingMotion(dId){replayClipMotion('d',dId)}
 
 /* ================= ENGINE BEAT CUT (AUDIO + SCENE VIDEO REFERENSI) & REPLACE ================= */
 const setBCStat=(t,p)=>{
@@ -1871,7 +1963,6 @@ function draw(){
   S.dboxes=[];
   for(const o of S.p.o){if(S.t>=o.start&&S.t<o.end){const m=S.media.get(o.mid);if(m&&m.img)S.boxes.push({id:o.id,k:'o',b:drawOverlay(cx,m.img,m.w,m.h,o,W,H)})}}
 
-  // Render Chart Mapping + Auto-Motion + Kursor Telunjuk + Bubble/Awan
   for(const dr of S.p.d||[]){
     if(S.t>=dr.start&&S.t<dr.end){
       const isSel=!!(S.sel&&S.sel.k==='d'&&S.sel.id===dr.id);
@@ -1879,21 +1970,20 @@ function draw(){
       S.dboxes.push({id:dr.id,...geom});
     }
   }
-  // Draft live saat sedang menyeret menggambar di kanvas
   if(mp.draft){
-    drawMapping(cx,{...mp.draft,motion:false},S.t,W,H,true);
+    drawMapping(cx,{...mp.draft,inMotion:'none',outMotion:'none',motion:false},S.t,W,H,true);
   }
 
   let hasActiveSub=false;
   for(const tx of S.p.t){
     if(S.t>=tx.start&&S.t<tx.end&&String(tx.text||'').trim()){
       if(tx.sub)hasActiveSub=true;
-      S.boxes.push({id:tx.id,k:'t',b:drawText(cx,tx,W,H)});
+      S.boxes.push({id:tx.id,k:'t',b:drawText(cx,tx,W,H,S.t)});
     }
   }
   if(S.tab==='sub'&&asr.preview&&!hasActiveSub){
     const sample={text:formatSampleText(asr.mode,asr.casing),x:asr.x,y:asr.y,size:asr.size,color:asr.color,bg:asr.bg,bgColor:asr.bgColor,bold:asr.bold,font:asr.font};
-    const b=drawText(cx,sample,W,H);
+    const b=drawText(cx,sample,W,H,null);
     S.boxes.push({id:'__asr_prev',k:'asr',b});
     cx.save();cx.setLineDash([5,4]);cx.strokeStyle='#22d3ee';cx.lineWidth=1.5;cx.strokeRect(b.x-4,b.y-4,b.w+8,b.h+8);cx.restore();
   }
@@ -1920,7 +2010,7 @@ function play(){if(dur()<=0)return;const mpEl=$('mon-player');if(mpEl&&!mpEl.pau
 function pause(){S.playing=false;for(const e of els.values())e.pause();if(refV&&!refV.paused)refV.pause();S.dirty=true}
 function seek(t){S.t=clamp(t,0,dur());seekPending=true;S.dirty=true;if(S.playing){for(const e of els.values())e.pause();if(refV&&!refV.paused)refV.pause()}}
 
-/* ================= TIMELINE (5 TRACK: VIDEO, AUDIO, OVERLAY, MAPPING 📐, TEKS) ================= */
+/* ================= TIMELINE ================= */
 const ZMIN=0.25,ZMAX=1500;
 let laneLock=null;
 function fitZoom(){const w=$('tl').clientWidth-40,D=Math.max(5,dur());S.zoom=clamp(w/D,ZMIN,ZMAX);renderTL();$('tl').scrollLeft=0;S.dirty=true}
@@ -1958,7 +2048,8 @@ function computeLanes(){
 function mapClipTitle(d){
   const ico=(MAP_TOOLS[d.kind]||{}).ico||'📐';
   const lbl=d.label||(d.kind==='callout'?d.note:'')||(MAP_TOOLS[d.kind]||{}).name||d.kind;
-  return `${ico} ${lbl}${d.motion!==false?' ✨':''}`;
+  const hasAnim=(d.inMotion||(d.motion===false?'none':'draw'))!=='none'||(d.outMotion&&d.outMotion!=='none');
+  return `${ico} ${lbl}${hasAnim?' ✨':''}`;
 }
 function renderTL(){
   const D=Math.max(dur(),5),width=26+(D+6)*S.zoom;
@@ -2111,7 +2202,7 @@ $('tlin').addEventListener('pointerdown',e=>{
   addEventListener('pointermove',mv);addEventListener('pointerup',up,{once:true});
 });
 
-/* ================= OPERASI EDIT & INTERAKSI KANVAS (GAMBAR MAPPING / GESER TITIK / TEKS) ================= */
+/* ================= OPERASI EDIT & INTERAKSI KANVAS ================= */
 function splitAt(t){
   const sel=S.sel;
   const tryV=()=>{const L=videoLayout(S.p),x=L.find(x=>t>x.start+0.05&&t<x.end-0.05&&(!sel||sel.k!=='v'||sel.id===x.clip.id));if(!x)return false;
@@ -2123,8 +2214,12 @@ function splitAt(t){
     const src=c.in+(t-c.start)*(c.speed||1),i=S.p.a.indexOf(c);snap();
     S.p.a.splice(i,1,{...c,out:src},{...c,id:uid(),start:t,in:src});return true};
   const tryL=(k)=>()=>{const L=listOf(k),c=L.find(c=>t>c.start+0.1&&t<c.end-0.1&&(!sel||sel.k!==k||sel.id===c.id));if(!c)return false;
-    const i=L.indexOf(c);snap();const right={...JSON.parse(JSON.stringify(c)),id:uid(),start:t};if(k==='d')right.motion=false;
-    L.splice(i,1,{...c,end:t},right);return true};
+    const i=L.indexOf(c);snap();
+    const left={...JSON.parse(JSON.stringify(c)),end:t};
+    const right={...JSON.parse(JSON.stringify(c)),id:uid(),start:t};
+    if(k==='d'){left.outMotion='none';right.inMotion='none';right.motion=false}
+    if(k==='t'){left.animOut='none';right.animIn='none'}
+    L.splice(i,1,left,right);return true};
   const fns={v:tryV,a:tryA,d:tryL('d'),t:tryL('t'),o:tryL('o')};
   const order=sel?[sel.k,...['v','a','d','o','t'].filter(x=>x!==sel.k)]:['v','a','d','o','t'];
   for(const k of order)if(fns[k]()){afterEdit();return true}
@@ -2162,12 +2257,16 @@ function addText(opts){
     end:+en.toFixed(2),
     x:o.x??asr.x??.5,
     y:o.y??asr.y??.82,
+    align:o.align||'center',
     size:o.size??asr.size??7.5,
     color:o.color||asr.color||'#ffffff',
     bg:o.bg!=null?o.bg:!!asr.bg,
     bgColor:o.bgColor||asr.bgColor||'#000000',
     bold:o.bold!=null?o.bold:true,
     font:o.font||asr.font||'montserrat',
+    animIn:o.animIn??'fade',
+    animOut:o.animOut??'fade',
+    animDur:o.animDur??0.35,
     sub:false
   };
   S.p.t.push(t);
@@ -2184,11 +2283,9 @@ cv.addEventListener('pointerdown',e=>{
   const ny=clamp((e.clientY-r.top)/r.height,0.01,0.99);
   const px=nx*cv.width, py=ny*cv.height;
 
-  // MODE 1: Sedang aktif menggambar objek Chart Mapping di kanvas
   if(mp.tool){
     e.preventDefault();
-    const tool=mp.tool;
-    const x1=nx, y1=ny;
+    const tool=mp.tool, x1=nx, y1=ny;
     mp.draft=makeMappingObj(tool,x1,y1,x1,y1);
     S.dirty=true;
     const mv=ev=>{
@@ -2204,7 +2301,6 @@ cv.addEventListener('pointerdown',e=>{
       removeEventListener('pointermove',mv);
       const dr=mp.draft; mp.draft=null;
       if(!dr)return;
-      // Jika hanya diklik tanpa seret panjang, buat ukuran default yang nyaman
       if(Math.hypot(dr.x2-dr.x1,dr.y2-dr.y1)<0.025){
         if(tool==='hline'){dr.x1=+clamp(x1-0.25,0.04,0.96).toFixed(4);dr.x2=+clamp(x1+0.25,0.04,0.96).toFixed(4);dr.y2=dr.y1}
         else if(tool==='callout'){dr.x2=+clamp(x1,0.2,0.8).toFixed(4);dr.y2=+clamp(y1-0.16,0.12,0.85).toFixed(4)}
@@ -2217,17 +2313,15 @@ cv.addEventListener('pointerdown',e=>{
       setMapTool(null);
       afterEdit();
       select('d',dr.id);
-      toast(`✓ ${(MAP_TOOLS[tool]||{}).name||tool} dibuat (${dr.motion?'Auto-Motion aktif ✨':'Statis'})`);
+      toast(`✓ ${(MAP_TOOLS[tool]||{}).name||tool} dibuat`);
     };
     addEventListener('pointermove',mv);
     addEventListener('pointerup',up,{once:true});
     return;
   }
 
-  // MODE 2: Cek drag handle P1 / P2 / Bubble milik objek mapping yang sedang dipilih
   if(S.sel&&S.sel.k==='d'){
-    const dg=S.dboxes.find(x=>x.id===S.sel.id);
-    const it=findItem(S.sel);
+    const dg=S.dboxes.find(x=>x.id===S.sel.id), it=findItem(S.sel);
     if(dg&&it){
       const hr=Math.max(16,cv.width*0.028);
       let part=null;
@@ -2240,17 +2334,9 @@ cv.addEventListener('pointerdown',e=>{
         const sx=e.clientX,sy=e.clientY;
         const mv=ev=>{
           const dx=(ev.clientX-sx)/r.width, dy=(ev.clientY-sy)/r.height;
-          if(part==='p1'){
-            it.x1=+clamp(ox1+dx,0.01,0.99).toFixed(4);
-            it.y1=+clamp(oy1+dy,0.01,0.99).toFixed(4);
-            if(it.kind==='hline')it.y2=it.y1;
-          }else if(part==='p2'){
-            it.x2=+clamp(ox2+dx,0.01,0.99).toFixed(4);
-            it.y2=it.kind==='hline'?it.y1:+clamp(oy2+dy,0.01,0.99).toFixed(4);
-          }else if(part==='note'){
-            it.noteX=+clamp(onx+dx,0.06,0.94).toFixed(4);
-            it.noteY=+clamp(ony+dy,0.06,0.94).toFixed(4);
-          }
+          if(part==='p1'){it.x1=+clamp(ox1+dx,0.01,0.99).toFixed(4);it.y1=+clamp(oy1+dy,0.01,0.99).toFixed(4);if(it.kind==='hline')it.y2=it.y1}
+          else if(part==='p2'){it.x2=+clamp(ox2+dx,0.01,0.99).toFixed(4);it.y2=it.kind==='hline'?it.y1:+clamp(oy2+dy,0.01,0.99).toFixed(4)}
+          else if(part==='note'){it.noteX=+clamp(onx+dx,0.06,0.94).toFixed(4);it.noteY=+clamp(ony+dy,0.06,0.94).toFixed(4)}
           S.dirty=true;
         };
         const up=()=>{removeEventListener('pointermove',mv);afterEdit()};
@@ -2260,7 +2346,6 @@ cv.addEventListener('pointerdown',e=>{
     }
   }
 
-  // MODE 3: Klik teks / overlay / preview subtitle
   const hit=[...S.boxes].reverse().find(o=>inBox(px,py,o.b));
   if(hit&&hit.k==='asr'){
     e.preventDefault();
@@ -2276,7 +2361,6 @@ cv.addEventListener('pointerdown',e=>{
     return;
   }
 
-  // MODE 4: Klik objek Chart Mapping (geser bubble atau geser seluruh objek)
   if(!hit){
     const dHit=[...S.dboxes].reverse().find(dg=>inBox(px,py,dg.noteBox)||inBox(px,py,dg.box));
     if(dHit){
@@ -2288,14 +2372,10 @@ cv.addEventListener('pointerdown',e=>{
         const sx=e.clientX,sy=e.clientY;
         const mv=ev=>{
           const dx=(ev.clientX-sx)/r.width, dy=(ev.clientY-sy)/r.height;
-          if(dragNote){
-            it.noteX=+clamp(onx+dx,0.06,0.94).toFixed(4);
-            it.noteY=+clamp(ony+dy,0.06,0.94).toFixed(4);
-          }else{
-            it.x1=+clamp(ox1+dx,0.01,0.99).toFixed(4);
-            it.y1=+clamp(oy1+dy,0.01,0.99).toFixed(4);
-            it.x2=+clamp(ox2+dx,0.01,0.99).toFixed(4);
-            it.y2=it.kind==='hline'?it.y1:+clamp(oy2+dy,0.01,0.99).toFixed(4);
+          if(dragNote){it.noteX=+clamp(onx+dx,0.06,0.94).toFixed(4);it.noteY=+clamp(ony+dy,0.06,0.94).toFixed(4)}
+          else{
+            it.x1=+clamp(ox1+dx,0.01,0.99).toFixed(4);it.y1=+clamp(oy1+dy,0.01,0.99).toFixed(4);
+            it.x2=+clamp(ox2+dx,0.01,0.99).toFixed(4);it.y2=it.kind==='hline'?it.y1:+clamp(oy2+dy,0.01,0.99).toFixed(4);
             if(it.note){it.noteX=+clamp(onx+dx,0.06,0.94).toFixed(4);it.noteY=+clamp(ony+dy,0.06,0.94).toFixed(4)}
           }
           S.dirty=true;
@@ -2457,7 +2537,7 @@ function renderSearchRes(){
 }
 $('file').addEventListener('change',e=>{importFiles([...e.target.files]);e.target.value=''});
 
-/* ---- PANEL 📐 CHART MAPPING & AUTO-MOTION ---- */
+/* ---- PANEL 📐 CHART MAPPING & AUTO-MOTION (MASUK / KELUAR) ---- */
 function panelMap(pp){
   const list=(S.p.d||[]).slice().sort((a,b)=>a.start-b.start);
   const listHtml=list.length
@@ -2490,9 +2570,11 @@ function panelMap(pp){
       ${MAP_PRESETS.map(p=>`<button class="btn sm" style="border-color:${p.color}55" data-mpre="${p.id}">${esc(p.label)}</button>`).join('')}
     </div>
 
-    <div class="sec-lbl"><span>3. Pengaturan Auto-Motion &amp; Kursor</span></div>
-    <div class="row"><label>Auto-Motion</label><label style="width:auto;flex:1;display:flex;gap:6px;align-items:center"><input type="checkbox" id="mp-mot" ${mp.motion?'checked':''}> Animasikan tarikan gambar otomatis</label></div>
-    <div class="row"><label>Durasi Gerak</label><input type="range" id="mp-mdur" min="0.2" max="2.5" step="0.05" value="${mp.motionDur}"><span class="val-badge" id="mp-vmdur">${mp.motionDur.toFixed(2)}s</span></div>
+    <div class="sec-lbl"><span>3. Motion Masuk, Keluar &amp; Kursor</span></div>
+    <div class="row"><label>Masuk</label><select id="mp-inm">${optsHtml(MAP_IN_OPTS,mp.inMotion)}</select></div>
+    <div class="row"><label>Keluar</label><select id="mp-outm">${optsHtml(MAP_OUT_OPTS,mp.outMotion)}</select></div>
+    <div class="row"><label>Dur Masuk</label><input type="range" id="mp-mdur" min="0.15" max="2.5" step="0.05" value="${mp.motionDur}"><span class="val-badge" id="mp-vmdur">${mp.motionDur.toFixed(2)}s</span></div>
+    <div class="row"><label>Dur Keluar</label><input type="range" id="mp-odur" min="0.15" max="2.0" step="0.05" value="${mp.outDur}"><span class="val-badge" id="mp-vodur">${mp.outDur.toFixed(2)}s</span></div>
     <div class="row"><label>Kursor</label>
       <select id="mp-cur">
         <option value="finger" ${mp.cursor==='finger'?'selected':''}>👆 Telunjuk (Tangan Menyeret)</option>
@@ -2510,13 +2592,14 @@ function panelMap(pp){
         <option value="cloud" ${mp.noteStyle==='cloud'?'selected':''}>☁️ Awan Pikiran (Cloud)</option>
       </select>
     </div>
+    <div class="row"><label>Anim Pesan</label><select id="mp-nin">${optsHtml(ANIM_IN_OPTS,mp.noteAnimIn)}</select><select id="mp-nout">${optsHtml(ANIM_OUT_OPTS,mp.noteAnimOut)}</select></div>
 
     <div class="sec-lbl"><span>4. Daftar Mapping di Timeline (${list.length})</span></div>
     ${listHtml}
   `;
 }
 
-/* ---- PANEL 🥁 BEAT CUT & AUTO-CLONE SCENE VIDEO REFERENSI ---- */
+/* ---- PANEL 🥁 BEAT CUT & VIDEO REFERENSI ---- */
 function panelBeat(pp){
   const audios=[...S.media.values()].filter(m=>m.hasAudio);
   const videos=[...S.media.values()].filter(m=>m.hasVideo);
@@ -2525,11 +2608,8 @@ function panelBeat(pp){
   if(!videos.some(v=>v.id===bc.refMid))bc.refMid=videos[0]?videos[0].id:'';
 
   const modeCfg = bc.mode==='video' ? `
-    <div class="row">
-      <label>Video Ref</label>
-      <select id="bc-ref">
-        ${videos.length?videos.map(v=>`<option value="${v.id}" ${v.id===bc.refMid?'selected':''}>${esc(v.name)} (${fmtT(v.dur||0)})</option>`).join(''):'<option value="">Belum ada video di Bin</option>'}
-      </select>
+    <div class="row"><label>Video Ref</label>
+      <select id="bc-ref">${videos.length?videos.map(v=>`<option value="${v.id}" ${v.id===bc.refMid?'selected':''}>${esc(v.name)} (${fmtT(v.dur||0)})</option>`).join(''):'<option value="">Belum ada video di Bin</option>'}</select>
     </div>
     ${!videos.length?'<div class="bar"><button class="btn amber" data-a="file">📁 Impor Video Referensi</button></div>':''}
     <div class="row"><label>Ambang Cut</label><input type="range" id="bc-sth" min="0.16" max="0.65" step="0.02" value="${bc.sceneThresh}"><span class="val-badge" id="bc-vsth">${Math.round(bc.sceneThresh*100)}%</span></div>
@@ -2538,12 +2618,8 @@ function panelBeat(pp){
     <div class="row"><label>Salin Audio</label><label style="width:auto;flex:1;display:flex;gap:6px;align-items:center"><input type="checkbox" id="bc-copya" ${bc.copyAudio?'checked':''}> Pasang audio video referensi ke Track Audio</label></div>
     <div class="row"><label>Ikuti Rasio</label><label style="width:auto;flex:1;display:flex;gap:6px;align-items:center"><input type="checkbox" id="bc-masp" ${bc.matchAsp?'checked':''}> Samakan rasio (9:16 / 16:9) dengan referensi</label></div>
   ` : `
-    <div class="row">
-      <label>Sumber Lagu</label>
-      <select id="bc-src">
-        <option value="auto" ${bc.src==='auto'?'selected':''}>Track Audio di Timeline</option>
-        ${audios.map(m=>`<option value="${m.id}" ${bc.src===m.id?'selected':''}>${esc(m.name)} (${fmtT(m.dur||0)})</option>`).join('')}
-      </select>
+    <div class="row"><label>Sumber Lagu</label>
+      <select id="bc-src"><option value="auto" ${bc.src==='auto'?'selected':''}>Track Audio di Timeline</option>${audios.map(m=>`<option value="${m.id}" ${bc.src===m.id?'selected':''}>${esc(m.name)} (${fmtT(m.dur||0)})</option>`).join('')}</select>
     </div>
     ${!audios.length&&!S.p.a.length?'<div class="bar"><button class="btn amber" data-a="file">📁 Impor Lagu / Video Musik</button></div>':''}
     <div class="row"><label>Sensitivitas</label><input type="range" id="bc-sens" min="0.8" max="2.5" step="0.05" value="${bc.sens}"><span class="val-badge" id="bc-vsens">${bc.sens.toFixed(2)}</span></div>
@@ -2586,7 +2662,7 @@ function panelBeat(pp){
   `;
 }
 
-/* ---- PANEL PROPERTI (MAPPING AUTO-MOTION, TEKS MANUAL, REPLACE, EKSTRAK AUDIO, SPLIT-SCREEN) ---- */
+/* ---- PANEL PROPERTI (MAPPING MASUK/KELUAR + 9 POSISI TEKS & BUBBLE + REPLACE + SPLIT) ---- */
 const SPEEDS=[.25,.5,.75,1,1.25,1.5,2,3,4];
 function ensureSplitObj(it){
   if(!it.split){
@@ -2613,10 +2689,20 @@ function panelProp(pp){
   if(k==='d'){
     const info=MAP_TOOLS[it.kind]||{name:it.kind,ico:'📐'};
     const isFibo=it.kind==='fibo', isArea=(it.kind==='rect'||it.kind==='circle'||isFibo), isCallout=it.kind==='callout';
+    const curIn=it.inMotion||(it.motion===false?'none':'draw');
+    const curOut=it.outMotion!=null?it.outMotion:(it.motion===false?'none':'fade');
+    const curNIn=it.noteAnimIn||(curIn==='none'?'none':'pop');
+    const curNOut=it.noteAnimOut!=null?it.noteAnimOut:(curOut==='none'?'none':(curOut==='delete'?'delete':'fade'));
+    const curNX=isCallout?(it.x2??0.5):(it.noteX??0.5);
+    const curNY=isCallout?(it.y2??0.25):(it.noteY??0.25);
+
     pp.innerHTML=`
-    <div class="sec-lbl"><span>${info.ico} ${esc(info.name)} · Auto-Motion</span><button class="btn sm cyan" data-mact="play" data-id="${it.id}">▶ Putar Animasi</button></div>
-    <div class="row"><label>Auto-Motion</label><label style="width:auto;flex:1;display:flex;gap:6px;align-items:center"><input type="checkbox" id="d-mot" ${it.motion!==false?'checked':''}> Gambar otomatis dengan gerakan tangan</label></div>
-    <div class="row"><label>Durasi Gerak</label><input type="range" id="d-mdur" min="0.15" max="3" step="0.05" value="${it.motionDur??0.9}"><span class="val-badge" id="d-vmdur">${(it.motionDur??0.9).toFixed(2)}s</span></div>
+    <div class="sec-lbl"><span>${info.ico} ${esc(info.name)} · Motion Masuk &amp; Keluar</span><button class="btn sm cyan" data-mact="play" data-id="${it.id}">▶ Putar</button></div>
+    ${isCallout?'':`
+    <div class="row"><label>Motion Masuk</label><select id="d-inm">${optsHtml(MAP_IN_OPTS,curIn)}</select></div>
+    <div class="row"><label>Dur Masuk</label><input type="range" id="d-mdur" min="0.1" max="3" step="0.05" value="${it.motionDur??0.9}"><span class="val-badge" id="d-vmdur">${(it.motionDur??0.9).toFixed(2)}s</span></div>
+    <div class="row"><label>Motion Keluar</label><select id="d-outm">${optsHtml(MAP_OUT_OPTS,curOut)}</select></div>
+    <div class="row"><label>Dur Keluar</label><input type="range" id="d-odur" min="0.1" max="2.5" step="0.05" value="${it.outDur??0.45}"><span class="val-badge" id="d-vodur">${(it.outDur??0.45).toFixed(2)}s</span></div>
     <div class="row"><label>Kursor</label>
       <select id="d-cur">
         <option value="finger" ${(it.cursor||'finger')==='finger'?'selected':''}>👆 Telunjuk Menyeret</option>
@@ -2626,10 +2712,10 @@ function panelProp(pp){
       </select>
     </div>
 
-    ${isCallout?'':`
-    <div class="sec-lbl"><span>Gaya Objek &amp; Label</span></div>
+    <div class="sec-lbl"><span>Gaya Objek &amp; Posisi Label</span></div>
     <div class="row"><label>Label</label><input type="text" id="d-lbl" value="${esc(it.label||'')}" placeholder="BSL / SSL / HRL / LRL / OB / FVG…"></div>
     <div class="bar">${['BSL','SSL','HRL','LRL','BOS','CHoCH','OB','FVG'].map(t=>`<button class="btn sm" data-dlbl="${t}">${t}</button>`).join('')}</div>
+    ${it.label?`<div class="hint" style="margin:0 0 4px">Posisi Label pada Gambar:</div>${pos9Html('dlpos',it.labelPos||'')}`:''}
     <div class="row"><label>Warna</label><input type="color" id="d-col" value="${it.color||'#c5a46d'}"><label style="width:auto;flex:0 0 auto;margin-left:4px">Tebal</label><input type="range" id="d-lw" min="1" max="8" step="0.5" value="${it.lineWidth??2.5}"><span class="val-badge" id="d-vlw">${it.lineWidth??2.5}</span></div>
     ${isArea?`<div class="row"><label>Isi Area</label><input type="color" id="d-fcol" value="${it.fillColor||it.color||'#c5a46d'}"><input type="range" id="d-fop" min="0" max="0.7" step="0.02" value="${it.fillAlpha??0.2}"><span class="val-badge" id="d-vfop">${Math.round((it.fillAlpha??0.2)*100)}%</span></div>`:''}
     ${isFibo?'':`<div class="row"><label>Garis Putus²</label><input type="checkbox" id="d-dash" ${it.dashed?'checked':''}><span class="hint" style="margin:0">Cocok untuk BSL / SSL / likuiditas</span></div>`}
@@ -2643,15 +2729,18 @@ function panelProp(pp){
     `:''}
 
     <div class="sec-lbl"><span>💬 Pesan Bubble Chat / Awan</span></div>
-    <div class="row"><span class="l">Pesan</span><textarea id="d-note" placeholder="Ketik penjelasan untuk drawing ini (muncul otomatis setelah animasi selesai)…">${esc(it.note||'')}</textarea></div>
+    <div class="row"><span class="l">Pesan</span><textarea id="d-note" placeholder="Ketik penjelasan untuk drawing ini…">${esc(it.note||'')}</textarea></div>
     <div class="row"><label>Bentuk</label>
       <select id="d-nsty">
         <option value="bubble" ${(it.noteStyle||'bubble')==='bubble'?'selected':''}>💬 Bubble Chat (Kotak + Ekor)</option>
         <option value="cloud" ${it.noteStyle==='cloud'?'selected':''}>☁️ Awan Pikiran (Cloud)</option>
       </select>
     </div>
+    <div class="row"><label>Anim Masuk</label><select id="d-nin">${optsHtml(ANIM_IN_OPTS,curNIn)}</select></div>
+    <div class="row"><label>Anim Keluar</label><select id="d-nout">${optsHtml(ANIM_OUT_OPTS,curNOut)}</select></div>
+    <div class="row"><label>Durasi Anim</label><input type="range" id="d-ndur" min="0.1" max="1.5" step="0.05" value="${it.noteAnimDur??0.38}"><span class="val-badge" id="d-vndur">${(it.noteAnimDur??0.38).toFixed(2)}s</span></div>
     <div class="row"><label>Warna Pesan</label><input type="color" id="d-nbg" value="${it.noteBg||'#111317'}" title="Latar Bubble/Awan"><input type="color" id="d-nc" value="${it.noteColor||'#f4f4f6'}" title="Warna Teks"><input type="range" id="d-nsz" min="2" max="7" step="0.2" value="${it.noteSize||3.4}"><span class="val-badge" id="d-vnsz">${(it.noteSize||3.4).toFixed(1)}</span></div>
-    <p class="hint" style="margin:-4px 0 8px">Tips: seret titik biru/hijau di layar pratinjau untuk mengubah ujung garis/kotak, atau seret kotak pesan untuk memindah posisinya.</p>
+    ${it.note||isCallout?`<div class="hint" style="margin:0 0 4px">Posisi Cepat Bubble / Awan (atau seret langsung di layar):</div>${pos9Html('dnpos',guessPos9(curNX,curNY))}`:''}
 
     <div class="sec-lbl"><span>Waktu Tampil</span></div>
     ${timing}
@@ -2665,16 +2754,30 @@ function panelProp(pp){
   }
 
   if(k==='t'){
-    pp.innerHTML=`<div class="sec-lbl"><span>Konten &amp; Gaya Teks</span></div>
+    pp.innerHTML=`<div class="sec-lbl"><span>Konten &amp; Gaya Teks</span><button class="btn sm g" data-tplay="${it.id}">▶ Putar Animasi</button></div>
     <div class="row"><span class="l">Teks</span><textarea id="p-text">${esc(it.text)}</textarea></div>
     <div class="row"><label>Font Sosmed</label><select id="p-font">${fontOptionsHtml(it.font)}</select></div>
+    <div class="row"><label>Perataan</label>
+      <select id="p-align">
+        <option value="left" ${it.align==='left'?'selected':''}>⬅ Rata Kiri</option>
+        <option value="center" ${(it.align||'center')==='center'?'selected':''}>⏺ Rata Tengah</option>
+        <option value="right" ${it.align==='right'?'selected':''}>➡ Rata Kanan</option>
+      </select>
+    </div>
     <div class="row"><label>Ukuran</label><input type="range" id="p-size" min="2" max="24" step=".5" value="${it.size}"><span class="val-badge" id="p-vs">${it.size}</span></div>
     <div class="row"><label>Warna</label><input type="color" id="p-color" value="${it.color}"><label style="width:auto;flex:0 0 auto;margin-left:6px">Tebal</label><input type="checkbox" id="p-bold" ${it.bold?'checked':''}></div>
     <div class="row"><label>Kotak Latar</label><input type="checkbox" id="p-bg" ${it.bg?'checked':''}><input type="color" id="p-bgc" value="${it.bgColor||'#000000'}"></div>
-    <div class="sec-lbl"><span>Posisi &amp; Waktu</span></div>
-    <div class="row"><label>Posisi X</label><input type="range" id="p-x" min="0.05" max="0.95" step=".005" value="${it.x}"><span class="val-badge" id="p-vx">${Math.round(it.x*100)}%</span></div>
-    <div class="row"><label>Posisi Y</label><input type="range" id="p-y" min="0.05" max="0.95" step=".005" value="${it.y}"><span class="val-badge" id="p-vy">${Math.round(it.y*100)}%</span></div>
-    <div class="bar"><button class="btn sm" data-p="top">⬆ Atas</button><button class="btn sm" data-p="mid">⏺ Tengah</button><button class="btn sm" data-p="bot">⬇ Bawah</button><button class="btn sm" data-p="applyall">✨ Semua Teks</button></div>
+
+    <div class="sec-lbl"><span>✨ Animasi Teks (Masuk &amp; Keluar)</span></div>
+    <div class="row"><label>Anim Masuk</label><select id="p-ain">${optsHtml(ANIM_IN_OPTS,it.animIn||'none')}</select></div>
+    <div class="row"><label>Anim Keluar</label><select id="p-aout">${optsHtml(ANIM_OUT_OPTS,it.animOut||'none')}</select></div>
+    <div class="row"><label>Durasi Anim</label><input type="range" id="p-adur" min="0.1" max="1.8" step="0.05" value="${it.animDur??0.35}"><span class="val-badge" id="p-vadur">${(it.animDur??0.35).toFixed(2)}s</span></div>
+
+    <div class="sec-lbl"><span>Posisi Teks (9 Titik &amp; Manual)</span></div>
+    ${pos9Html('tpos',guessPos9(it.x,it.y))}
+    <div class="row"><label>Posisi X</label><input type="range" id="p-x" min="0.04" max="0.96" step=".005" value="${it.x}"><span class="val-badge" id="p-vx">${Math.round(it.x*100)}%</span></div>
+    <div class="row"><label>Posisi Y</label><input type="range" id="p-y" min="0.04" max="0.96" step=".005" value="${it.y}"><span class="val-badge" id="p-vy">${Math.round(it.y*100)}%</span></div>
+    <div class="bar"><button class="btn sm" data-p="applyall">✨ Terapkan Gaya &amp; Anim ke Semua Teks</button></div>
     ${timing}
     <div class="bar">
       <button class="btn sm" data-tdur="3">⏱ 3 dtk</button>
@@ -2765,6 +2868,7 @@ $('pp').addEventListener('input',propEdit((it,el)=>{
   else if(id==='p-size'){it.size=+el.value;const s=$('p-vs');if(s)s.textContent=it.size}
   else if(id==='p-color')it.color=el.value;
   else if(id==='p-bgc')it.bgColor=el.value;
+  else if(id==='p-adur'){it.animDur=+el.value;const b=$('p-vadur');if(b)b.textContent=it.animDur.toFixed(2)+'s'}
   else if(id==='p-scol')it.color=el.value;
   else if(id==='p-slab')it.label=el.value;
   else if(id==='p-slip'){
@@ -2784,8 +2888,9 @@ $('pp').addEventListener('input',propEdit((it,el)=>{
   else if(id==='p-cw'){const sp=ensureSplitObj(it);sp.cam.w=+el.value;sp.cam.x=clamp(sp.cam.x,0,1-sp.cam.w);if(el.nextElementSibling)el.nextElementSibling.textContent=Math.round(sp.cam.w*100)+'%'}
   else if(id==='p-ch'){const sp=ensureSplitObj(it);sp.cam.h=+el.value;sp.cam.y=clamp(sp.cam.y,0,1-sp.cam.h);if(el.nextElementSibling)el.nextElementSibling.textContent=Math.round(sp.cam.h*100)+'%'}
   else if(id==='p-gx'){const sp=ensureSplitObj(it);sp.game.x=clamp(+el.value,0,1-sp.game.w);if(el.nextElementSibling)el.nextElementSibling.textContent=Math.round(sp.game.x*100)+'%'}
-  // Properti objek Chart Mapping (k === 'd')
   else if(id==='d-mdur'){it.motionDur=+el.value;const b=$('d-vmdur');if(b)b.textContent=it.motionDur.toFixed(2)+'s'}
+  else if(id==='d-odur'){it.outDur=+el.value;const b=$('d-vodur');if(b)b.textContent=it.outDur.toFixed(2)+'s'}
+  else if(id==='d-ndur'){it.noteAnimDur=+el.value;const b=$('d-vndur');if(b)b.textContent=it.noteAnimDur.toFixed(2)+'s'}
   else if(id==='d-lbl')it.label=el.value;
   else if(id==='d-col'){it.color=el.value;if(!it.fillColor)it.fillColor=el.value}
   else if(id==='d-fcol')it.fillColor=el.value;
@@ -2800,6 +2905,9 @@ $('pp').addEventListener('input',propEdit((it,el)=>{
 $('pp').addEventListener('change',propEdit((it,el)=>{
   const id=el.id;
   if(id==='p-bold')it.bold=el.checked;else if(id==='p-bg')it.bg=el.checked;else if(id==='p-font')it.font=el.value;
+  else if(id==='p-align')it.align=el.value;
+  else if(id==='p-ain')it.animIn=el.value;
+  else if(id==='p-aout')it.animOut=el.value;
   else if(id==='p-mute')it.mute=el.checked;else if(id==='p-spd'){it.speed=+el.value;seekPending=true}
   else if(id==='p-st')it.start=clamp(+el.value||0,0,it.end!=null?it.end-0.1:1e9);else if(id==='p-en')it.end=Math.max(it.start+0.1,+el.value||0);
   else if(id==='p-as')it.start=Math.max(0,+el.value||0);
@@ -2811,8 +2919,10 @@ $('pp').addEventListener('change',propEdit((it,el)=>{
     else if(it.layout==='podcast'){S.p.aspect='9:16';applyDims();syncProjBar()}
     renderPanel();
   }
-  // Properti objek Chart Mapping (k === 'd')
-  else if(id==='d-mot')it.motion=el.checked;
+  else if(id==='d-inm'){it.inMotion=el.value;it.motion=el.value!=='none'}
+  else if(id==='d-outm'){it.outMotion=el.value}
+  else if(id==='d-nin'){it.noteAnimIn=el.value}
+  else if(id==='d-nout'){it.noteAnimOut=el.value}
   else if(id==='d-cur')it.cursor=el.value;
   else if(id==='d-dash')it.dashed=el.checked;
   else if(id==='d-fzone')it.fiboZone=el.checked;
@@ -2823,8 +2933,7 @@ $('pp').addEventListener('change',propEdit((it,el)=>{
     else if(el.value==='bubble'&&it.noteBg==='#f8fafc'){it.noteBg='#111317';it.noteColor='#f4f4f6';renderPanel()}
   }
 }));
-// === AKHIR PART 2/3 (Lanjutkan menempel Part 3/3 tepat di bawah baris ini) ===
-
+// === AKHIR PART 1/2 (Lanjutkan menempel Part 2/2 tepat di bawah baris ini) ===
 const LANGS=[['auto','Otomatis (ID + EN)',null],['id','Indonesia','indonesian'],['en','English','english'],['ms','Melayu','malay'],['ar','Arab','arabic'],['ja','Jepang','japanese'],['ko','Korea','korean'],['zh','Mandarin','chinese'],['hi','Hindi','hindi'],['es','Spanyol','spanish'],['fr','Prancis','french'],['de','Jerman','german'],['pt','Portugis','portuguese'],['ru','Rusia','russian'],['tr','Turki','turkish'],['th','Thai','thai'],['vi','Vietnam','vietnamese']];
 
 /* ================= DETEKSI WAJAH OTOMATIS (MEDIAPIPE + FALLBACK BROWSER) ================= */
@@ -3287,7 +3396,7 @@ async function loadAIClipToTimeline(clipId) {
       const subY = ai.contentType === 'stream' ? clamp(ai.topRatio + 0.06, 0.36, 0.65) : (asr.y || 0.76);
       for (const ch of grouped) {
         let txt = asr.autoCorrect ? autoCorrectText(ch.text, asr.glossary) : ch.text; txt = applyCasing(txt, asr.casing); if (!txt) continue;
-        S.p.t.push({ id: uid(), text: txt, start: ch.start, end: ch.end, x: asr.x ?? 0.5, y: subY, size: asr.size || 8, color: asr.color || '#ffffff', bg: asr.bg, bgColor: asr.bgColor || '#000000', bold: asr.bold, font: asr.font || 'montserrat', sub: true });
+        S.p.t.push({ id: uid(), text: txt, start: ch.start, end: ch.end, x: asr.x ?? 0.5, y: subY, align: 'center', size: asr.size || 8, color: asr.color || '#ffffff', bg: asr.bg, bgColor: asr.bgColor || '#000000', bold: asr.bold, font: asr.font || 'montserrat', animIn: 'none', animOut: 'none', animDur: 0.25, sub: true });
       }
     }
     ai.loadedId = c.id; ai.busy = false; S.t = 0; seekPending = true; S.sel = { k: 'v', id: clip.id };
@@ -3326,7 +3435,7 @@ function panelExp(pp){
   <div class="row"><label>FPS</label><select id="x-fps">${[24,30,60].map(r=>`<option ${exp.fps===r?'selected':''}>${r}</option>`).join('')}</select></div>
   <div class="row"><label>Kualitas</label><select id="x-q">${[['medium','Sedang'],['high','Tinggi'],['veryhigh','Sangat tinggi']].map(([v,l])=>`<option value="${v}" ${exp.quality===v?'selected':''}>${l}</option>`).join('')}</select></div>
   <div class="row"><label>Format</label><select id="x-f">${[['auto','Otomatis (MP4 bila bisa)'],['mp4','MP4 (H.264)'],['webm','WebM']].map(([v,l])=>`<option value="${v}" ${exp.format===v?'selected':''}>${l}</option>`).join('')}</select></div>
-  <p class="hint">Hasil: <b>${w}×${h}</b> · ${fmtT(dur())}. Animasi Chart Mapping, kursor, bubble/awan, dan teks ikut dirender mulus langsung di perangkat.</p>
+  <p class="hint">Hasil: <b>${w}×${h}</b> · ${fmtT(dur())}. Animasi Chart Mapping (masuk &amp; keluar), kursor, bubble/awan, dan animasi teks ikut dirender mulus langsung di perangkat.</p>
   <div class="bar" style="margin-top:12px"><button class="btn g" id="x-go" ${exp.busy?'disabled':''}>⬇ Ekspor video</button>${exp.busy?'<button class="btn" id="x-cancel">Batal</button>':''}<button class="btn" id="x-new" title="Hapus proyek ini">Proyek baru</button></div>
   <div class="prog"><i id="x-bar"></i></div><div class="st" id="x-st"></div><div id="x-out"></div>`;
   if(exp.result)showResult();
@@ -3379,7 +3488,7 @@ async function importSrtFile(file){
     let txt=lines.slice(ti+1).join('\n').replace(/<[^>]+>/g,'').trim();if(!txt)continue;
     if(asr.autoCorrect)txt=autoCorrectText(txt,asr.glossary);
     txt=applyCasing(txt,asr.casing);
-    S.p.t.push({id:uid(),text:txt,start:st,end:en,x:asr.x,y:asr.y,size:asr.size,color:asr.color,bg:asr.bg,bgColor:asr.bgColor||'#000000',bold:asr.bold,font:asr.font||'montserrat',sub:true});
+    S.p.t.push({id:uid(),text:txt,start:st,end:en,x:asr.x,y:asr.y,align:'center',size:asr.size,color:asr.color,bg:asr.bg,bgColor:asr.bgColor||'#000000',bold:asr.bold,font:asr.font||'montserrat',animIn:'none',animOut:'none',animDur:0.25,sub:true});
     n++;
   }
   if(!n)return toast('Tidak ada baris subtitle valid',true);
@@ -3398,6 +3507,7 @@ function panelSub(pp){
             <small>${fmtT(t.start)} – ${fmtT(t.end)} (${fmtT(t.end-t.start)})</small>
           </div>
           <div class="ac">
+            <button class="btn sm" data-tplay="${t.id}" title="Putar animasi">▶</button>
             <button class="btn sm" data-mtxt="sel" data-id="${t.id}">✏</button>
             <button class="btn sm" data-mtxt="del" data-id="${t.id}">✕</button>
           </div>
@@ -3420,9 +3530,11 @@ function panelSub(pp){
   <div class="row"><label>Format Huruf</label><select id="a-case"><option value="none">Normal</option><option value="upper">HURUF BESAR SEMUA</option><option value="lower">huruf kecil semua</option></select></div>
   <div class="row"><label>Ukuran Teks</label><input type="range" id="a-size" min="2.5" max="18" step=".5" value="${asr.size}"><span class="val-badge" id="a-vs">${asr.size}</span></div>
   <div class="row"><label>Warna Teks</label><input type="color" id="a-color" value="${asr.color}"><label style="width:auto;flex:0 0 auto;margin-left:4px">Tebal</label><input type="checkbox" id="a-bold" ${asr.bold?'checked':''}><label style="width:auto;flex:0 0 auto;margin-left:4px">Latar</label><input type="checkbox" id="a-bg" ${asr.bg?'checked':''}><input type="color" id="a-bgc" value="${asr.bgColor}"></div>
+  <div class="hint" style="margin:0 0 4px">Posisi Cepat Subtitle (9 Titik):</div>
+  ${pos9Html('apos9',guessPos9(asr.x,asr.y))}
+  <div class="bar"><button class="btn sm" data-apos="reels">📱 Area Aman Reels (74%)</button></div>
   <div class="row"><label>Posisi X</label><input type="range" id="a-x" min="0.05" max="0.95" step=".005" value="${asr.x}"><span class="val-badge" id="a-vx">${Math.round(asr.x*100)}%</span></div>
   <div class="row"><label>Posisi Y</label><input type="range" id="a-y" min="0.05" max="0.95" step=".005" value="${asr.y}"><span class="val-badge" id="a-vy">${Math.round(asr.y*100)}%</span></div>
-  <div class="bar"><button class="btn sm" data-apos="top">⬆ Atas</button><button class="btn sm" data-apos="mid">⏺ Tengah</button><button class="btn sm" data-apos="reels">📱 Aman Reels</button><button class="btn sm" data-apos="bot">⬇ Bawah</button></div>
   <div class="sec-lbl"><span>2. Auto-Correction &amp; Sync Beat</span></div>
   <div class="row"><label>Auto-Correct</label><label style="width:auto;flex:1;display:flex;gap:6px;align-items:center"><input type="checkbox" id="a-corr" ${asr.autoCorrect?'checked':''}> Perbaiki typo &amp; cocokkan kamus</label></div>
   <div class="row"><span class="l">Kamus Khusus</span><textarea id="a-gloss" style="min-height:46px" placeholder="VaultDL, Fibonacci, Bitcoin, CapCut">${esc(asr.glossary)}</textarea></div>
@@ -3610,7 +3722,7 @@ async function runASR(){
       const en=Math.min(c1,Math.max(c0+ch.end,st+0.12));
       let txt=asr.autoCorrect?autoCorrectText(ch.text,asr.glossary):ch.text;
       txt=applyCasing(txt,asr.casing);if(!txt)continue;
-      S.p.t.push({id:uid(),text:txt,start:st,end:en,x:asr.x,y:asr.y,size:asr.size,color:asr.color,bg:asr.bg,bgColor:asr.bgColor||'#000000',bold:asr.bold,font:asr.font||'montserrat',sub:true});
+      S.p.t.push({id:uid(),text:txt,start:st,end:en,x:asr.x,y:asr.y,align:'center',size:asr.size,color:asr.color,bg:asr.bg,bgColor:asr.bgColor||'#000000',bold:asr.bold,font:asr.font||'montserrat',animIn:'none',animOut:'none',animDur:0.25,sub:true});
       n++;
     }
     S.p.t.sort((a,b)=>a.start-b.start);asr.busy=false;afterEdit();
@@ -3645,10 +3757,13 @@ $('pp').addEventListener('change',e=>{
     applyDims();S.p.fps=exp.fps;save();S.dirty=true;renderPanel();return;
   }
   if(id.startsWith('mp-')){
-    if(id==='mp-mot')mp.motion=e.target.checked;
+    if(id==='mp-inm')mp.inMotion=e.target.value;
+    else if(id==='mp-outm')mp.outMotion=e.target.value;
     else if(id==='mp-cur')mp.cursor=e.target.value;
     else if(id==='mp-dash')mp.dashed=e.target.checked;
     else if(id==='mp-dur')mp.dur=clamp(+e.target.value||4,0.5,120);
+    else if(id==='mp-nin')mp.noteAnimIn=e.target.value;
+    else if(id==='mp-nout')mp.noteAnimOut=e.target.value;
     else if(id==='mp-nsty'){
       mp.noteStyle=e.target.value;
       if(e.target.value==='cloud'){mp.noteBg='#f8fafc';mp.noteColor='#0f172a'}
@@ -3705,6 +3820,7 @@ $('pp').addEventListener('change',e=>{
 $('pp').addEventListener('input',e=>{
   const id=e.target.id;if(!id)return;
   if(id==='mp-mdur'){mp.motionDur=+e.target.value;const b=$('mp-vmdur');if(b)b.textContent=mp.motionDur.toFixed(2)+'s'}
+  else if(id==='mp-odur'){mp.outDur=+e.target.value;const b=$('mp-vodur');if(b)b.textContent=mp.outDur.toFixed(2)+'s'}
   else if(id==='mp-col'){mp.color=e.target.value}
   else if(id==='mp-lbl'){mp.label=e.target.value;syncDrawBanner()}
   else if(id==='mp-note'){mp.note=e.target.value}
@@ -3774,7 +3890,7 @@ $('pp').addEventListener('click',async e=>{
     return;
   }
 
-  // 2. Aksi Tab Mapping Chart & Auto-Motion
+  // 2. Aksi Tab Mapping Chart, Posisi 9 Titik Label/Bubble & Durasi
   const mt=e.target.closest('[data-mtool]');
   if(mt){setMapTool(mp.tool===mt.dataset.mtool?null:mt.dataset.mtool);return}
   const mpr=e.target.closest('[data-mpre]');
@@ -3806,6 +3922,22 @@ $('pp').addEventListener('click',async e=>{
     snap();it.label=dlbl.dataset.dlbl;
     const pre=MAP_PRESETS.find(x=>x.label===it.label);
     if(pre){it.color=pre.color;it.fillColor=pre.color;it.dashed=!!pre.dashed}
+    afterEdit();return;
+  }
+  const dlpos=e.target.closest('[data-dlpos]');
+  if(dlpos&&S.sel&&S.sel.k==='d'){
+    const it=findItem(S.sel);if(!it)return;
+    snap();it.labelPos=dlpos.dataset.dlpos;afterEdit();return;
+  }
+  const dnpos=e.target.closest('[data-dnpos]');
+  if(dnpos&&S.sel&&S.sel.k==='d'){
+    const it=findItem(S.sel), p=POS9_LIST.find(x=>x[0]===dnpos.dataset.dnpos);
+    if(!it||!p)return;
+    snap();
+    const nx=p[2]<0.3?0.20:(p[2]>0.7?0.80:0.50);
+    const ny=p[3]<0.3?0.14:(p[3]>0.7?0.84:0.50);
+    if(it.kind==='callout'){it.x2=nx;it.y2=ny}
+    else{it.noteX=nx;it.noteY=ny}
     afterEdit();return;
   }
   const ddur=e.target.closest('[data-ddur]');
@@ -3871,6 +4003,14 @@ $('pp').addEventListener('click',async e=>{
     const it=findItem(S.sel),pr=SPLIT_PRESETS[spr.dataset.spreset];if(!it||!pr)return;
     snap();it.layout='split';const sp=ensureSplitObj(it);sp.cam={...pr.cam};sp.game={...pr.game};afterEdit();return;
   }
+  const tplay=e.target.closest('[data-tplay]');
+  if(tplay){replayClipMotion('t',tplay.dataset.tplay);return}
+  const tpos=e.target.closest('[data-tpos]');
+  if(tpos&&S.sel&&S.sel.k==='t'){
+    const it=findItem(S.sel), p=POS9_LIST.find(x=>x[0]===tpos.dataset.tpos);
+    if(!it||!p)return;
+    snap();it.x=p[2];it.y=p[3];it.align=p[4];afterEdit();return;
+  }
   const pb=e.target.closest('[data-p]');
   if(pb&&S.sel){
     const it=findItem(S.sel);if(!it)return;
@@ -3886,10 +4026,14 @@ $('pp').addEventListener('click',async e=>{
       const n=await detectPodcastTrackForClip(it);afterEdit();
       toast(`✓ Selesai melacak (${n} titik fokus kamera)`);return;
     }
-    if(S.sel.k==='t'){
+    if(S.sel.k==='t'&&pb.dataset.p==='applyall'){
       snap();
-      if(pb.dataset.p==='applyall'){for(const t of S.p.t){t.font=it.font;t.size=it.size;t.color=it.color;t.bg=it.bg;t.bgColor=it.bgColor;t.bold=it.bold;t.x=it.x;t.y=it.y}toast('Gaya diterapkan ke semua teks');S.dirty=true;save();return}
-      it.y=pb.dataset.p==='top'?.14:pb.dataset.p==='mid'?.5:.82;it.x=.5;renderPanel();S.dirty=true;save();return;
+      for(const t of S.p.t){
+        t.font=it.font;t.size=it.size;t.color=it.color;t.bg=it.bg;t.bgColor=it.bgColor;t.bold=it.bold;
+        t.x=it.x;t.y=it.y;t.align=it.align||'center';
+        t.animIn=it.animIn||'none';t.animOut=it.animOut||'none';t.animDur=it.animDur??0.35;
+      }
+      toast('Gaya, posisi & animasi diterapkan ke semua teks');S.dirty=true;save();return;
     }
   }
 
@@ -3907,8 +4051,8 @@ $('pp').addEventListener('click',async e=>{
     const act=mtxt.dataset.mtxt;
     if(act==='custom'){const v=($('m-txt')?.value||'').trim();addText({text:v||'Teks baru',dur:3})}
     else if(act==='plain'){addText({text:'Teks baru',dur:3})}
-    else if(act==='badge'){const v=($('m-txt')?.value||'').trim();addText({text:v||'LABEL CHART',dur:3,size:5.5,font:'jakarta',color:'#f2efe8',bg:true,bgColor:'#101214',x:0.5,y:0.18})}
-    else if(act==='wm'){const v=($('m-txt')?.value||'').trim();addText({text:v||'@handle',full:true,size:3.5,font:'mono',color:'#f4f4f6',bg:false,bold:false,x:0.5,y:0.92})}
+    else if(act==='badge'){const v=($('m-txt')?.value||'').trim();addText({text:v||'LABEL CHART',dur:3,size:5.5,font:'jakarta',color:'#f2efe8',bg:true,bgColor:'#101214',x:0.5,y:0.14,align:'center',animIn:'slide-down',animOut:'fade'})}
+    else if(act==='wm'){const v=($('m-txt')?.value||'').trim();addText({text:v||'@handle',full:true,size:3.5,font:'mono',color:'#f4f4f6',bg:false,bold:false,x:0.5,y:0.92,align:'center',animIn:'fade',animOut:'fade'})}
     else if(act==='sel'){const t=S.p.t.find(x=>x.id===mtxt.dataset.id);if(t){seek(t.start+0.05);select('t',t.id)}}
     else if(act==='del'){snap();S.p.t=S.p.t.filter(x=>x.id!==mtxt.dataset.id);if(S.sel&&S.sel.id===mtxt.dataset.id)S.sel=null;afterEdit()}
     return;
@@ -3919,7 +4063,7 @@ $('pp').addEventListener('click',async e=>{
   if(e.target.id==='x-new'){if(confirm('Hapus proyek dan semua media di editor?'))await newProject();return}
   if(e.target.id==='x-go'){await runExport();return}
 
-  // 9. Aksi Subtitle
+  // 9. Aksi Subtitle & Grid 9 Posisi Subtitle
   const shiftBtn=e.target.closest('[data-ashift]');
   if(shiftBtn){
     const dt=+shiftBtn.dataset.ashift,D=dur();snap();
@@ -3928,12 +4072,20 @@ $('pp').addEventListener('click',async e=>{
   }
   const preBtn=e.target.closest('[data-apre]');
   if(preBtn){const p=SUB_PRESETS[preBtn.dataset.apre];if(p){Object.assign(asr,p);syncLiveSubs();renderPanel();toast('Preset gaya subtitle diterapkan')}return}
+  const apos9=e.target.closest('[data-apos9]');
+  if(apos9){
+    const p=POS9_LIST.find(x=>x[0]===apos9.dataset.apos9);
+    if(p){
+      asr.x=p[2]<0.3?0.22:(p[2]>0.7?0.78:0.50);
+      asr.y=p[3]<0.3?0.14:(p[3]>0.7?0.84:0.50);
+      syncLiveSubs();renderPanel();
+    }
+    return;
+  }
   const posBtn=e.target.closest('[data-apos]');
   if(posBtn){
     const p=posBtn.dataset.apos;asr.x=0.5;asr.y=p==='top'?0.14:p==='mid'?0.5:p==='reels'?0.74:0.84;
-    const ax=$('a-x'),ay=$('a-y'),vx=$('a-vx'),vy=$('a-vy');
-    if(ax)ax.value=asr.x;if(ay)ay.value=asr.y;if(vx)vx.textContent='50%';if(vy)vy.textContent=Math.round(asr.y*100)+'%';
-    syncLiveSubs();return;
+    syncLiveSubs();renderPanel();return;
   }
   const id=e.target.id;
   if(id==='a-go')runASR();
@@ -4040,7 +4192,8 @@ window.addEventListener('beforeunload',save);
   await processQueue();
 })();
 try{if('serviceWorker' in navigator)navigator.serviceWorker.register('/editor-offline-sw.js',{scope:'/'}).catch(()=>{})}catch{}
-window.__api={addVideo,addAudio,extractAudioFromClip,addOverlay,addText,setMapTool,replayMappingMotion,splitAt,dupSel,delSel,select,seek,play,pause,undo,redo,registerMedia,runExport,fitZoom,newProject,runASR,runAIClip,loadAIClipToTimeline,runBeatCut,replaceVideoClip,revertClipToSolid,nudgeBeatCut,batchFillSolids,setCompareRef,applyDims,snapAt,openMonitor};
+window.__api={addVideo,addAudio,extractAudioFromClip,addOverlay,addText,setMapTool,replayClipMotion,replayMappingMotion,splitAt,dupSel,delSel,select,seek,play,pause,undo,redo,registerMedia,runExport,fitZoom,newProject,runASR,runAIClip,loadAIClipToTimeline,runBeatCut,replaceVideoClip,revertClipToSolid,nudgeBeatCut,batchFillSolids,setCompareRef,applyDims,snapAt,openMonitor};
 </script>
+  
 </body>
 </html>
