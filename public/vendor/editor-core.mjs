@@ -1,7 +1,8 @@
-// editor-core.mjs — inti editor video VaultDL: model timeline, gambar teks/overlay, render/ekspor offline
-// (mendukung klip video, foto di track video, dan layer solid beat), auto-reframe (Split-Screen Livestream
-// & Podcast Tracking), ekstraksi audio streaming 30–60 menit untuk AI Auto-Clip, gelombang suara,
-// dan penyiapan audio transkripsi. Berjalan di browser (WebCodecs via Mediabunny, MPL-2.0).
+// editor-core.mjs — inti editor video VaultDL: model timeline, gambar teks/overlay,
+// chart mapping + auto-motion + kursor telunjuk + bubble/awan, render/ekspor offline
+// (mendukung klip video, foto di track video, dan layer solid beat), auto-reframe
+// (Split-Screen Livestream & Podcast Tracking), ekstraksi audio streaming 30–60 menit,
+// gelombang suara, dan penyiapan audio transkripsi. Berjalan di browser (WebCodecs via Mediabunny, MPL-2.0).
 import {
   Input, Output, BlobSource, ALL_FORMATS, Mp4OutputFormat, WebMOutputFormat, BufferTarget,
   CanvasSink, AudioBufferSink, CanvasSource, AudioBufferSource,
@@ -22,7 +23,6 @@ const makeCanvas = (w, h) => typeof OffscreenCanvas !== 'undefined'
   : Object.assign(document.createElement('canvas'), { width: w, height: h });
 
 /* ---------------- preset layout split-screen livestream ---------------- */
-// Semua koordinat crop menggunakan rasio normalisasi 0..1 terhadap bingkai video asli (16:9).
 export const SPLIT_PRESETS = {
   'bottom-right': {
     label: 'Kamera Kanan Bawah',
@@ -70,13 +70,13 @@ export const SPLIT_PRESETS = {
 
 /* ---------------- model ---------------- */
 // project = { w,h,fps,aspect,res,fit,
-//   v:[{id,mid,solid,beat,color,label,in,out,vol,mute,speed,zoom,ox,oy,
-//       layout:'normal'|'podcast'|'split',
-//       split:{topRatio,swap,divider,cam:{x,y,w,h},game:{x,y,w,h}},
-//       track:[{t,ox,oy,zoom}], trackSmooth:false}],
+//   v:[{id,mid,solid,beat,color,label,in,out,vol,mute,speed,zoom,ox,oy,layout,split,track,trackSmooth}],
 //   a:[{id,mid,start,in,out,vol,speed}],
-//   t:[{id,text,start,end,x,y,size,color,bg,bgColor,bold,font,sub}],
-//   o:[{id,mid,start,end,x,y,w,op}] }
+//   o:[{id,mid,start,end,x,y,w,op}],
+//   d:[{id,kind,start,end,x1,y1,x2,y2,color,fillColor,fillAlpha,lineWidth,dashed,label,
+//       motion,motionDur,cursor,fiboLevels,fiboZone,fiboInvert,
+//       note,noteStyle,noteX,noteY,noteBg,noteColor,noteSize}],
+//   t:[{id,text,start,end,x,y,size,color,bg,bgColor,bold,font,sub}] }
 export const srcLen = c => Math.max(0, c.out - c.in);
 export const clipLen = c => srcLen(c) / (c.speed || 1);
 export function videoLayout(p) {
@@ -86,7 +86,12 @@ export function videoLayout(p) {
 export function audioEnd(p) { return p.a.reduce((m, c) => Math.max(m, c.start + clipLen(c)), 0); }
 export function projectDuration(p) {
   const v = p.v.reduce((s, c) => s + clipLen(c), 0);
-  return v > 0 ? v : audioEnd(p);
+  if (v > 0) return v;
+  const a = audioEnd(p);
+  if (a > 0) return a;
+  const dMax = (p.d || []).reduce((m, x) => Math.max(m, x.end || 0), 0);
+  const tMax = (p.t || []).reduce((m, x) => Math.max(m, x.end || 0), 0);
+  return Math.max(dMax, tMax);
 }
 
 /* ---------------- bingkai video: normal / split-screen / podcast tracking ---------------- */
@@ -99,7 +104,6 @@ export function placeFrame(sw, sh, W, H, fit, zoom = 1, ox = 0, oy = 0) {
   return { x: (W - w) / 2 + (ox || 0) * W, y: (H - h) / 2 + (oy || 0) * H, w, h };
 }
 
-// Crop area sumber (crop: {x,y,w,h} rasio 0..1) dan isi penuh kotak tujuan tanpa distorsi (anti-gepeng)
 export function drawCropCover(ctx, src, imgW, imgH, crop, dx, dy, dw, dh) {
   if (!crop || dw <= 0 || dh <= 0) return;
   const cx = clampVal(crop.x ?? 0, 0, 0.98);
@@ -141,13 +145,13 @@ export function samplePodcastTrack(track, srcTime, smooth = false) {
     if (srcTime >= track[i].t && srcTime < track[i + 1].t) { idx = i; break; }
   }
   const a = track[idx], b = track[idx + 1];
-  if (!smooth) return a; // Hard-cut antar pembicara agar tidak pusing
+  if (!smooth) return a;
   const dt = Math.max(1e-4, b.t - a.t);
   const win = Math.min(0.35, dt);
   const rem = b.t - srcTime;
   if (rem > win) return a;
   const u = clampVal(1 - rem / win, 0, 1);
-  const e = u * u * (3 - 2 * u); // smoothstep
+  const e = u * u * (3 - 2 * u);
   return {
     ox: (a.ox || 0) + ((b.ox || 0) - (a.ox || 0)) * e,
     oy: (a.oy || 0) + ((b.oy || 0) - (a.oy || 0)) * e,
@@ -169,7 +173,6 @@ function blurBackdrop(ctx, src, sw, sh, W, H) {
 export function drawVideoFrame(ctx, src, sw, sh, W, H, clip, fit, srcTime = 0) {
   if (!sw || !sh) return;
 
-  // Mode 1: Split-Screen Livestream (Atas Facecam, Bawah Gameplay)
   if (clip && clip.layout === 'split' && clip.split) {
     const sp = clip.split;
     const ratio = clampVal(sp.topRatio ?? 0.38, 0.2, 0.7);
@@ -189,7 +192,6 @@ export function drawVideoFrame(ctx, src, sw, sh, W, H, clip, fit, srcTime = 0) {
     return;
   }
 
-  // Mode 2: Podcast Auto-Reframe (Fill Portrait + Keyframe Fokus Pembicara)
   if (clip && clip.layout === 'podcast') {
     const kf = samplePodcastTrack(clip.track, srcTime, !!clip.trackSmooth);
     const zoom = Math.max(1, (kf.zoom || 1) * (clip.zoom || 1));
@@ -204,7 +206,6 @@ export function drawVideoFrame(ctx, src, sw, sh, W, H, clip, fit, srcTime = 0) {
     return;
   }
 
-  // Mode 3: Normal (Fit / Fill / Blur)
   if (fit === 'blur') blurBackdrop(ctx, src, sw, sh, W, H);
   const p = placeFrame(sw, sh, W, H, fit === 'fill' ? 'fill' : 'fit', clip && clip.zoom, clip && clip.ox, clip && clip.oy);
   ctx.drawImage(src, p.x, p.y, p.w, p.h);
@@ -217,6 +218,586 @@ export function drawOverlay(ctx, img, iw, ih, ov, W, H) {
   ctx.drawImage(img, ov.x * W - w / 2, ov.y * H - h / 2, w, h);
   ctx.restore();
   return { x: ov.x * W - w / 2, y: ov.y * H - h / 2, w, h };
+}
+
+/* ---------------- CHART MAPPING + AUTO-MOTION + KURSOR TELUNJUK + BUBBLE / AWAN ---------------- */
+const easeInOutCubic = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const easeOutBack = x => {
+  const c1 = 1.70158, c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+};
+
+function hexToRgba(hex, alpha = 1) {
+  const s = String(hex || '#c5a46d').replace('#', '').trim();
+  let r = 197, g = 164, b = 109;
+  if (s.length === 3) {
+    r = parseInt(s[0] + s[0], 16); g = parseInt(s[1] + s[1], 16); b = parseInt(s[2] + s[2], 16);
+  } else if (s.length >= 6) {
+    r = parseInt(s.slice(0, 2), 16); g = parseInt(s.slice(2, 4), 16); b = parseInt(s.slice(4, 6), 16);
+  }
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return `rgba(197,164,109,${alpha})`;
+  return `rgba(${r},${g},${b},${clampVal(alpha, 0, 1)})`;
+}
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
+function drawBadgePill(ctx, text, x, y, bg, color, sc, align = 'left') {
+  const txt = String(text || '').trim();
+  if (!txt) return;
+  const fs = Math.max(10, Math.round(12 * sc));
+  ctx.save();
+  ctx.font = `800 ${fs}px ${FONTS.sans}`;
+  const tw = ctx.measureText(txt).width;
+  const px = Math.round(7 * sc), py = Math.round(3.5 * sc);
+  const bw = tw + px * 2, bh = fs + py * 2;
+  const bx = align === 'center' ? x - bw / 2 : (align === 'right' ? x - bw : x);
+  const by = y - bh / 2;
+  roundRectPath(ctx, bx, by, bw, bh, Math.round(5 * sc));
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(txt, bx + bw / 2, by + bh / 2 + 0.5);
+  ctx.restore();
+}
+
+// Kursor vektor presisi tinggi (ujung jari telunjuk / pointer tepat di (x, y))
+function drawMotionCursor(ctx, x, y, type, sc, alpha, dragging = true, accent = '#22d3ee') {
+  if (!type || type === 'none' || alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = clampVal(alpha, 0, 1);
+
+  if (dragging) {
+    ctx.beginPath();
+    ctx.arc(x, y, 10 * sc, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(accent, 0.22);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x, y, 4.2 * sc, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+  }
+
+  ctx.translate(x, y);
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 7 * sc;
+  ctx.shadowOffsetY = 2.5 * sc;
+
+  if (type === 'crosshair') {
+    const r = 13 * sc;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(1.5, 2 * sc);
+    ctx.beginPath();
+    ctx.moveTo(-r, 0); ctx.lineTo(r, 0);
+    ctx.moveTo(0, -r); ctx.lineTo(0, r);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 4 * sc, 0, Math.PI * 2);
+    ctx.strokeStyle = accent;
+    ctx.stroke();
+  } else if (type === 'pointer') {
+    const s = 1.15 * sc;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 21 * s);
+    ctx.lineTo(5.2 * s, 16.2 * s);
+    ctx.lineTo(9.2 * s, 24.5 * s);
+    ctx.lineTo(12.6 * s, 22.8 * s);
+    ctx.lineTo(8.8 * s, 14.8 * s);
+    ctx.lineTo(15.5 * s, 14.8 * s);
+    ctx.closePath();
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.4, 1.8 * s);
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#111114';
+    ctx.stroke();
+  } else {
+    // 'finger': tangan telunjuk vektor bersih (ujung jari telunjuk tepat di titik (0, 0))
+    const s = 1.25 * sc;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(2.4 * s, 0, 3.1 * s, 1.5 * s, 3.1 * s, 3.4 * s);
+    ctx.lineTo(3.1 * s, 11.4 * s);
+    // Jari tengah
+    ctx.bezierCurveTo(4.2 * s, 10.2 * s, 7.2 * s, 10.3 * s, 7.3 * s, 12.6 * s);
+    ctx.lineTo(7.3 * s, 13.8 * s);
+    // Jari manis
+    ctx.bezierCurveTo(8.5 * s, 11.5 * s, 11.2 * s, 11.8 * s, 11.3 * s, 14.1 * s);
+    ctx.lineTo(11.3 * s, 15.3 * s);
+    // Kelingking
+    ctx.bezierCurveTo(12.4 * s, 13.4 * s, 14.8 * s, 14.0 * s, 14.8 * s, 16.2 * s);
+    ctx.lineTo(14.8 * s, 20.6 * s);
+    // Telapak kanan-bawah
+    ctx.bezierCurveTo(14.8 * s, 25.5 * s, 11.2 * s, 28.4 * s, 5.2 * s, 28.4 * s);
+    ctx.lineTo(1.2 * s, 28.4 * s);
+    // Pergelangan & jempol kiri
+    ctx.bezierCurveTo(-2.6 * s, 28.4 * s, -5.0 * s, 25.4 * s, -6.5 * s, 21.8 * s);
+    ctx.lineTo(-9.2 * s, 16.8 * s);
+    ctx.bezierCurveTo(-10.2 * s, 14.9 * s, -8.5 * s, 12.8 * s, -6.4 * s, 13.6 * s);
+    ctx.lineTo(-3.1 * s, 16.0 * s);
+    ctx.lineTo(-3.1 * s, 3.4 * s);
+    ctx.bezierCurveTo(-3.1 * s, 1.5 * s, -2.4 * s, 0, 0, 0);
+    ctx.closePath();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.lineWidth = Math.max(1.5, 1.85 * s);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#111114';
+    ctx.stroke();
+
+    // Garis ruas kecil agar detail jari tampak hidup
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.beginPath();
+    ctx.moveTo(3.1 * s, 12.2 * s); ctx.lineTo(3.1 * s, 17.5 * s);
+    ctx.moveTo(7.3 * s, 13.5 * s); ctx.lineTo(7.3 * s, 18.2 * s);
+    ctx.moveTo(11.3 * s, 15.0 * s); ctx.lineTo(11.3 * s, 19.0 * s);
+    ctx.lineWidth = Math.max(1, 1.2 * s);
+    ctx.strokeStyle = 'rgba(17,17,20,0.55)';
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function wrapCalloutLines(ctx, text, maxW) {
+  const out = [];
+  for (const para of String(text || '').split('\n')) {
+    const words = para.split(/\s+/).filter(Boolean);
+    if (!words.length) { out.push(''); continue; }
+    let cur = '';
+    for (const w of words) {
+      const cand = cur ? cur + ' ' + w : w;
+      if (cur && ctx.measureText(cand).width > maxW) { out.push(cur); cur = w; }
+      else cur = cand;
+    }
+    if (cur) out.push(cur);
+  }
+  return out.length ? out : [''];
+}
+
+// Bubble Chat (kotak rounded + ekor ke anchor) atau Awan / Cloud (siluet awan + titik pikiran ke anchor)
+function drawCalloutBox(ctx, text, cx, cy, ax, ay, style, bg, fg, accent, sizePct, popScale, W, H) {
+  const txt = String(text || '').trim();
+  if (!txt || popScale <= 0.01) return null;
+
+  const sc = Math.max(0.75, Math.min(W, H) / 480);
+  const fs = Math.max(10, Math.round(((sizePct || 3.4) / 100) * H));
+  ctx.save();
+  ctx.font = `700 ${fs}px ${FONTS.sans}`;
+  const maxW = Math.max(110, W * 0.44);
+  const lines = wrapCalloutLines(ctx, txt, maxW);
+  const lh = fs * 1.32;
+  let tw = 0;
+  for (const ln of lines) tw = Math.max(tw, ctx.measureText(ln).width);
+
+  const padX = style === 'cloud' ? fs * 1.15 : fs * 0.78;
+  const padY = style === 'cloud' ? fs * 0.82 : fs * 0.56;
+  const bw = Math.max(fs * 3.4, tw + padX * 2);
+  const bh = Math.max(fs * 2.1, lines.length * lh + padY * 2);
+  const bx = cx - bw / 2, by = cy - bh / 2;
+
+  ctx.translate(cx, cy);
+  ctx.scale(popScale, popScale);
+  ctx.translate(-cx, -cy);
+
+  ctx.shadowColor = 'rgba(0,0,0,0.48)';
+  ctx.shadowBlur = 14 * sc;
+  ctx.shadowOffsetY = 4 * sc;
+
+  const borderCol = accent || '#c5a46d';
+  const fillCol = bg || (style === 'cloud' ? '#f8fafc' : '#111317');
+  const textCol = fg || (style === 'cloud' ? '#0f172a' : '#f4f4f6');
+
+  if (style === 'cloud') {
+    // Titik pikiran mengarah ke anchor (ax, ay)
+    const dx = ax - cx, dy = ay - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > Math.min(bw, bh) * 0.35) {
+      const dots = [
+        { f: 0.60, r: Math.max(4.5, 6.2 * sc) },
+        { f: 0.76, r: Math.max(3.2, 4.4 * sc) },
+        { f: 0.89, r: Math.max(2.0, 2.8 * sc) },
+      ];
+      for (const dt of dots) {
+        const px = cx + dx * dt.f, py = cy + dy * dt.f;
+        ctx.beginPath();
+        ctx.arc(px, py, dt.r, 0, Math.PI * 2);
+        ctx.fillStyle = fillCol;
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.2, 1.6 * sc);
+        ctx.strokeStyle = borderCol;
+        ctx.stroke();
+      }
+    }
+
+    // Bangun siluet awan halus dari kumpulan lingkaran di sekeliling kotak teks
+    const rx = bw * 0.44, ry = bh * 0.44;
+    const bumps = [];
+    const nTop = Math.max(3, Math.round(bw / (fs * 1.9)));
+    for (let i = 0; i < nTop; i++) {
+      const u = nTop === 1 ? 0.5 : i / (nTop - 1);
+      const px = bx + bw * (0.16 + u * 0.68);
+      const arch = Math.sin(u * Math.PI) * bh * 0.14;
+      const r = fs * (0.85 + 0.32 * Math.sin(u * Math.PI));
+      bumps.push([px, by + bh * 0.16 - arch, r]);
+      bumps.push([px, by + bh * 0.84 + arch * 0.4, r * 0.92]);
+    }
+    bumps.push([bx + bw * 0.11, cy, bh * 0.38]);
+    bumps.push([bx + bw * 0.89, cy, bh * 0.38]);
+
+    // Stroke luar awan dulu, lalu isi agar garis dalam menyatu bersih
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = Math.max(2.6, 3.6 * sc);
+    for (const [px, py, r] of bumps) { ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.fillStyle = fillCol;
+    roundRectPath(ctx, cx - rx, cy - ry, rx * 2, ry * 2, ry * 0.6);
+    ctx.fill();
+    for (const [px, py, r] of bumps) { ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill(); }
+  } else {
+    // Bubble Chat dengan ekor panah mengarah ke anchor (ax, ay)
+    const r = Math.min(14 * sc, bh / 2.2);
+    const dx = ax - cx, dy = ay - cy;
+    const dist = Math.hypot(dx, dy);
+    const hasTail = dist > Math.min(bw, bh) * 0.42;
+
+    if (hasTail) {
+      // Titik pangkal ekor di tepi kotak terdekat ke anchor
+      const ang = Math.atan2(dy, dx);
+      const ux = Math.cos(ang), uy = Math.sin(ang);
+      const baseR = Math.min(bw * 0.42, bh * 0.42);
+      const bx0 = cx + ux * baseR * 0.7, by0 = cy + uy * baseR * 0.7;
+      const px = -uy * 8.5 * sc, py = ux * 8.5 * sc;
+      const tipX = cx + dx * 0.92, tipY = cy + dy * 0.92;
+
+      ctx.beginPath();
+      ctx.moveTo(bx0 + px, by0 + py);
+      ctx.lineTo(tipX, tipY);
+      ctx.lineTo(bx0 - px, by0 - py);
+      ctx.closePath();
+      ctx.fillStyle = fillCol;
+      ctx.fill();
+      ctx.lineWidth = Math.max(1.5, 2 * sc);
+      ctx.strokeStyle = borderCol;
+      ctx.stroke();
+    }
+
+    roundRectPath(ctx, bx, by, bw, bh, r);
+    ctx.fillStyle = fillCol;
+    ctx.fill();
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+    ctx.lineWidth = Math.max(1.5, 2 * sc);
+    ctx.strokeStyle = borderCol;
+    ctx.stroke();
+
+    // Tutup sambungan garis ekor di dalam kotak agar mulus
+    if (hasTail) {
+      roundRectPath(ctx, bx + 1.5, by + 1.5, bw - 3, bh - 3, Math.max(2, r - 1.5));
+      ctx.fillStyle = fillCol;
+      ctx.fill();
+    }
+  }
+
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  ctx.fillStyle = textCol;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const totalH = lines.length * lh;
+  lines.forEach((ln, idx) => {
+    ctx.fillText(ln, cx, cy - totalH / 2 + lh * (idx + 0.5));
+  });
+  ctx.restore();
+
+  return { x: bx, y: by, w: bw, h: bh };
+}
+
+function parseFiboLevels(str) {
+  const arr = String(str || '0, 0.382, 0.5, 0.618, 0.786, 1, 1.272, 1.618')
+    .split(/[,\s;]+/).map(Number).filter(n => Number.isFinite(n) && n >= -2 && n <= 5);
+  return arr.length ? arr : [0, 0.382, 0.5, 0.618, 0.786, 1];
+}
+
+const FIBO_COLORS = {
+  0: '#94a3b8',
+  0.236: '#f43f5e',
+  0.382: '#f59e0b',
+  0.5: '#22d3ee',
+  0.618: '#c5a46d',
+  0.705: '#eab308',
+  0.786: '#10b981',
+  1: '#94a3b8',
+  1.272: '#a855f7',
+  1.618: '#ec4899',
+};
+
+export function drawMapping(ctx, d, t, W, H, selected = false) {
+  const sc = Math.max(0.75, Math.min(W, H) / 480);
+  const kind = d.kind || 'rect';
+  const x1 = (d.x1 ?? 0.2) * W, y1 = (d.y1 ?? 0.3) * H;
+  const x2 = (d.x2 ?? 0.75) * W, y2 = (kind === 'hline' ? (d.y1 ?? 0.3) : (d.y2 ?? 0.65)) * H;
+
+  const hasMotion = d.motion !== false && (d.motionDur ?? 0.85) > 0.05;
+  const mDur = Math.max(0.05, d.motionDur ?? 0.85);
+  const raw = hasMotion ? (t - (d.start || 0)) / mDur : 1;
+  const p = hasMotion ? easeInOutCubic(clampVal(raw, 0, 1)) : 1;
+
+  // Hitung posisi saat ini berdasarkan progres animasi
+  const cx = x1 + (x2 - x1) * p;
+  const cy = y1 + (y2 - y1) * p;
+
+  const col = d.color || '#c5a46d';
+  const fillCol = d.fillColor || col;
+  const fillAlpha = d.fillAlpha ?? 0.20;
+  const lw = Math.max(1.5, (d.lineWidth ?? 2.5) * sc);
+
+  // Kursor terlihat selama menggambar dan memudar mulus sesaat setelah selesai
+  let curAlpha = 0;
+  if (hasMotion && raw >= -0.02 && raw <= 1.25) {
+    if (raw < 0.08) curAlpha = clampVal(raw / 0.08, 0, 1);
+    else if (raw <= 0.96) curAlpha = 1;
+    else curAlpha = clampVal(1 - (raw - 0.96) / 0.29, 0, 1);
+  }
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Saat selected di preview, tampilkan garis panduan target tipis agar selalu mudah diedit meski di awal animasi
+  if (selected && p < 0.99 && kind !== 'callout') {
+    ctx.save();
+    ctx.setLineDash([5 * sc, 4 * sc]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = Math.max(1, 1.2 * sc);
+    if (kind === 'rect' || kind === 'fibo') ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+    else if (kind === 'circle') {
+      ctx.beginPath();
+      ctx.ellipse((x1 + x2) / 2, (y1 + y2) / 2, Math.max(2, Math.abs(x2 - x1) / 2), Math.max(2, Math.abs(y2 - y1) / 2), 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  let anchorX = (x1 + x2) / 2, anchorY = (y1 + y2) / 2;
+
+  if (kind === 'rect') {
+    const rx = Math.min(x1, cx), ry = Math.min(y1, cy);
+    const rw = Math.abs(cx - x1), rh = Math.abs(cy - y1);
+    if (rw > 0.5 && rh > 0.5) {
+      ctx.fillStyle = hexToRgba(fillCol, fillAlpha);
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lw;
+      if (d.dashed) ctx.setLineDash([8 * sc, 5 * sc]);
+      ctx.strokeRect(rx, ry, rw, rh);
+      ctx.setLineDash([]);
+    }
+    if (d.label && p > 0.35) {
+      ctx.save();
+      ctx.globalAlpha = clampVal((p - 0.35) / 0.35, 0, 1);
+      drawBadgePill(ctx, d.label, rx + 6 * sc, ry + Math.min(rh / 2, 15 * sc), hexToRgba(col, 0.92), '#09090b', sc, 'left');
+      ctx.restore();
+    }
+    anchorX = (x1 + x2) / 2; anchorY = Math.min(y1, y2);
+  } else if (kind === 'trend' || kind === 'hline' || kind === 'arrow') {
+    if (Math.hypot(cx - x1, cy - y1) > 0.5) {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lw;
+      if (d.dashed) ctx.setLineDash([9 * sc, 6 * sc]);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Titik awal kecil
+      ctx.beginPath();
+      ctx.arc(x1, y1, Math.max(2.5, lw * 1.15), 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+
+      if (kind === 'arrow') {
+        const ang = Math.atan2(cy - y1, cx - x1);
+        const hl = Math.max(10 * sc, lw * 4.5);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx - hl * Math.cos(ang - 0.45), cy - hl * Math.sin(ang - 0.45));
+        ctx.lineTo(cx - hl * Math.cos(ang + 0.45), cy - hl * Math.sin(ang + 0.45));
+        ctx.closePath();
+        ctx.fillStyle = col;
+        ctx.fill();
+      } else if (p > 0.95) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(2.5, lw * 1.15), 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+      }
+    }
+    if (d.label && p > 0.4) {
+      ctx.save();
+      ctx.globalAlpha = clampVal((p - 0.4) / 0.35, 0, 1);
+      const lx = kind === 'hline' ? Math.max(x1, cx) - 4 * sc : (x1 + cx) / 2;
+      const ly = kind === 'hline' ? y1 - 14 * sc : (y1 + cy) / 2 - 14 * sc;
+      drawBadgePill(ctx, d.label, lx, ly, hexToRgba(col, 0.94), '#09090b', sc, kind === 'hline' ? 'right' : 'center');
+      ctx.restore();
+    }
+    anchorX = (x1 + x2) / 2; anchorY = (y1 + y2) / 2;
+  } else if (kind === 'circle') {
+    const ecx = (x1 + cx) / 2, ecy = (y1 + cy) / 2;
+    const rx = Math.abs(cx - x1) / 2, ry = Math.abs(cy - y1) / 2;
+    if (rx > 1 && ry > 1) {
+      ctx.beginPath();
+      ctx.ellipse(ecx, ecy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fillStyle = hexToRgba(fillCol, fillAlpha);
+      ctx.fill();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = lw;
+      if (d.dashed) ctx.setLineDash([8 * sc, 5 * sc]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (d.label && p > 0.45) {
+      ctx.save();
+      ctx.globalAlpha = clampVal((p - 0.45) / 0.35, 0, 1);
+      drawBadgePill(ctx, d.label, ecx, ecy - ry - 13 * sc, hexToRgba(col, 0.94), '#09090b', sc, 'center');
+      ctx.restore();
+    }
+    anchorX = (x1 + x2) / 2; anchorY = Math.min(y1, y2);
+  } else if (kind === 'fibo') {
+    const left = Math.min(x1, cx), right = Math.max(x1, cx);
+    const spanW = right - left;
+    const levels = parseFiboLevels(d.fiboLevels);
+    const inv = !!d.fiboInvert;
+    const yOf = lv => inv ? (y1 + (cy - y1) * lv) : (cy + (y1 - cy) * lv);
+
+    if (spanW > 2 || Math.abs(cy - y1) > 2) {
+      // Golden Zone fill (0.5 - 0.618 - 0.786)
+      if (d.fiboZone !== false) {
+        const ya = yOf(0.5), yb = yOf(0.618), yc = yOf(0.786);
+        ctx.fillStyle = hexToRgba(fillCol || '#c5a46d', Math.min(0.45, fillAlpha + 0.04));
+        ctx.fillRect(left, Math.min(ya, yb), spanW, Math.abs(yb - ya));
+        ctx.fillStyle = hexToRgba(fillCol || '#c5a46d', Math.max(0.06, fillAlpha * 0.65));
+        ctx.fillRect(left, Math.min(yb, yc), spanW, Math.abs(yc - yb));
+      }
+
+      // Garis diagonal panduan Swing A -> Swing B
+      ctx.save();
+      ctx.setLineDash([5 * sc, 5 * sc]);
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = Math.max(1, 1.3 * sc);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1); ctx.lineTo(cx, cy);
+      ctx.stroke();
+      ctx.restore();
+
+      const fs = Math.max(9, Math.round(10.5 * sc));
+      ctx.font = `700 ${fs}px ${FONTS.mono}`;
+      ctx.textBaseline = 'bottom';
+
+      for (const lv of levels) {
+        const ly = yOf(lv);
+        if (ly < -40 || ly > H + 40) continue;
+        const lCol = FIBO_COLORS[lv] || col;
+        const isKey = lv === 0.618 || lv === 0.5 || lv === 0.786;
+        ctx.strokeStyle = lCol;
+        ctx.lineWidth = isKey ? Math.max(1.6, lw * 0.9) : Math.max(1, lw * 0.62);
+        ctx.beginPath();
+        ctx.moveTo(left, ly);
+        ctx.lineTo(right, ly);
+        ctx.stroke();
+
+        if (spanW > 24) {
+          const txt = String(lv);
+          ctx.fillStyle = 'rgba(9,9,11,0.68)';
+          const tw = ctx.measureText(txt).width;
+          ctx.fillRect(left + 3 * sc, ly - fs - 2, tw + 6, fs + 2);
+          ctx.fillStyle = lCol;
+          ctx.textAlign = 'left';
+          ctx.fillText(txt, left + 6 * sc, ly - 1);
+        }
+      }
+
+      // Titik Swing A & B
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(x1, y1, 3.5 * sc, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx, cy, 3.5 * sc, 0, Math.PI * 2); ctx.fill();
+    }
+    if (d.label && p > 0.45) {
+      drawBadgePill(ctx, d.label, right - 4 * sc, yOf(0.618), hexToRgba(col, 0.94), '#09090b', sc, 'right');
+    }
+    anchorX = (x1 + x2) / 2; anchorY = yOf(0.618);
+  } else if (kind === 'callout') {
+    anchorX = x1; anchorY = y1;
+  }
+
+  // Bubble Chat / Awan (berdiri sendiri untuk kind==='callout' ATAU menempel di gambar mana pun bila d.note terisi)
+  let noteBox = null;
+  const noteTxt = String(d.note || (kind === 'callout' ? d.label : '') || '').trim();
+  if (noteTxt) {
+    const nx = (kind === 'callout' ? (d.x2 ?? 0.5) : (d.noteX ?? clampVal((d.x1 + d.x2) / 2, 0.18, 0.82))) * W;
+    const ny = (kind === 'callout' ? (d.y2 ?? 0.25) : (d.noteY ?? clampVal(Math.min(d.y1, d.y2) - 0.12, 0.12, 0.88))) * H;
+    let pop = 1;
+    if (hasMotion) {
+      const noteStart = kind === 'callout' ? 0 : 0.72;
+      const noteProg = clampVal((raw - noteStart) / 0.36, 0, 1);
+      pop = noteProg <= 0 ? 0 : easeOutBack(noteProg);
+    }
+    if (pop > 0.01) {
+      noteBox = drawCalloutBox(
+        ctx, noteTxt, nx, ny, anchorX, anchorY,
+        d.noteStyle || 'bubble', d.noteBg, d.noteColor, col, d.noteSize || 3.4, pop, W, H
+      );
+    }
+  }
+
+  // Gambar Kursor Auto-Motion (Telunjuk / Pointer / Crosshair)
+  if (curAlpha > 0.01) {
+    const curX = kind === 'callout' ? x1 : cx;
+    const curY = kind === 'callout' ? y1 : cy;
+    drawMotionCursor(ctx, curX, curY, d.cursor || 'finger', sc, curAlpha, raw < 0.98, col);
+  }
+
+  // Handle edit (hanya saat dipilih di pratinjau, tidak pernah muncul saat ekspor)
+  if (selected) {
+    const drawH = (hx, hy, c) => {
+      ctx.save();
+      ctx.beginPath(); ctx.arc(hx, hy, 6.5 * sc, 0, Math.PI * 2);
+      ctx.fillStyle = c || '#10b981'; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.restore();
+    };
+    drawH(x1, y1, '#22d3ee');
+    drawH(x2, y2, '#10b981');
+    if (noteBox && kind !== 'callout') {
+      drawH(noteBox.x + noteBox.w / 2, noteBox.y + noteBox.h / 2, '#f59e0b');
+    }
+  }
+
+  ctx.restore();
+
+  const pad = Math.max(14, 16 * sc);
+  const bx = Math.min(x1, x2) - pad, by = Math.min(y1, y2) - pad;
+  const bw = Math.abs(x2 - x1) + pad * 2, bh = Math.abs(y2 - y1) + pad * 2;
+  return {
+    box: { x: bx, y: by, w: bw, h: bh },
+    p1: { x: x1, y: y1 },
+    p2: { x: x2, y: y2 },
+    noteBox,
+  };
 }
 
 /* ---------------- teks ---------------- */
@@ -291,7 +872,7 @@ export function createPool(media, W = 1280, H = 720) {
   };
 }
 
-/* ---------------- mixing audio (dipakai ekspor, beat cut & transkripsi timeline) ---------------- */
+/* ---------------- mixing audio ---------------- */
 export function audioSources(p) {
   const out = [];
   for (const L of videoLayout(p)) {
@@ -507,7 +1088,7 @@ export async function extractAudioChunksForAI(blob, opts = {}, onProgress = () =
   }
 }
 
-/* ---------------- PENYELARAS WAKTU KATA ↔ AUDIO (beat sync) ---------------- */
+/* ---------------- PENYELARAS WAKTU KATA ↔ AUDIO ---------------- */
 export function refineWordTimes(words, pcm, sr = 16000, opts = {}) {
   const out = words.map(w => ({ ...w })), n = out.length;
   if (!n || !pcm || pcm.length < sr) return { words: out, offset: 0, gain: 0 };
@@ -520,7 +1101,6 @@ export function refineWordTimes(words, pcm, sr = 16000, opts = {}) {
   const thr = Math.max(0.004, floor * 2.2, top * 0.06);
   const M = new Uint8Array(nF); for (let i = 0; i < nF; i++) M[i] = es[i] >= thr ? 1 : 0;
 
-  // (1) geseran global
   const maxLag = Math.round((opts.maxShift ?? 2.0) * 100);
   const A = new Uint8Array(nF);
   for (const w of out) { const a = Math.max(0, Math.round(w.start * 100)), b = Math.min(nF, Math.round(w.end * 100)); for (let i = a; i < b; i++) A[i] = 1; }
@@ -535,7 +1115,6 @@ export function refineWordTimes(words, pcm, sr = 16000, opts = {}) {
   const offset = (bestD !== 0 && gain > (Math.abs(bestD) >= 30 ? 0.1 : 0.03)) ? bestD / 100 : 0;
   if (offset) for (const w of out) { w.start += offset; w.end += offset; }
 
-  // (2) batas antarkata & (3) tepi frasa
   const fr = t => Math.max(0, Math.min(nF - 1, Math.round(t * 100)));
   const minD = 0.06;
   for (let i = 0; i < n - 1; i++) {
@@ -682,7 +1261,7 @@ export function buildPodcastTrack(samples, opts = {}) {
   return track;
 }
 
-/* ---------------- AI AUTO-CLIP: SCORER LOKAL / FALLBACK TANPA API ---------------- */
+/* ---------------- AI AUTO-CLIP: SCORER LOKAL / FALLBACK ---------------- */
 const HOOK_REGEX = /\b(rahasia|jangan pernah|ternyata|kesalahan|kenapa|fakta|parah|gila|gokil|sebenernya|sebenarnya|masalahnya|jujur|percaya|bongkar|bahaya|untung|rugi|cuan|loss|gagal|sukses|tips|cara|secret|mistake|never|truth|insane|crazy|wait|listen|honestly|reason|why)\b/i;
 
 export function findLocalViralCandidates(segments, hypeData = [], opts = {}) {
@@ -821,24 +1400,21 @@ export async function renderProject(p, media, opts = {}, onProgress = () => {}, 
   if (withAudio) { audioOut = new AudioBufferSource({ codec: sel.a, quality: QUALITY_HIGH }); output.addAudioTrack(audioOut); }
   await output.start();
 
-  // Muat bitmap untuk overlay (p.o) dan klip foto hasil Replace di track video (p.v)
   const ovs = (p.o || []).filter(o => o.end > o.start), bitmaps = new Map();
   const loadImg = async (mid) => {
     if (!mid || bitmaps.has(mid)) return;
     const m = media.get(mid);
     if (!m) return;
-    try {
-      bitmaps.set(mid, await createImageBitmap(m.blob));
-    } catch {
-      if (m.img) bitmaps.set(mid, m.img);
-    }
+    try { bitmaps.set(mid, await createImageBitmap(m.blob)); }
+    catch { if (m.img) bitmaps.set(mid, m.img); }
   };
   for (const o of ovs) await loadImg(o.mid);
   for (const L of layout) {
     const c = L.clip;
     if (!c.solid && c.mid && media.get(c.mid)?.kind === 'image') await loadImg(c.mid);
   }
-  const texts = p.t.filter(t => t.end > t.start && String(t.text || '').trim());
+  const draws = (p.d || []).filter(d => d.end > d.start);
+  const texts = (p.t || []).filter(t => t.end > t.start && String(t.text || '').trim());
 
   const totalFrames = Math.ceil(D * fps), dur = 1 / fps;
   let frame = 0;
@@ -863,6 +1439,7 @@ export async function renderProject(p, media, opts = {}, onProgress = () => {}, 
       const bm = bitmaps.get(o.mid);
       if (bm) drawOverlay(ctx, bm, bm.width || bm.naturalWidth, bm.height || bm.naturalHeight, o, W, H);
     }
+    for (const dr of draws) if (t >= dr.start && t < dr.end) drawMapping(ctx, dr, t, W, H, false);
     for (const tx of texts) if (t >= tx.start && t < tx.end) drawText(ctx, tx, W, H);
     await vsrc.add(t, dur);
     frame++;
