@@ -1071,9 +1071,9 @@ async function thumbOf(url){
     v.onerror=()=>done('');setTimeout(()=>done(''),4500);
   });
 }
-async function registerMedia(blob,name,id){
+async function registerMedia(blob,name,id,opts={}){
   id=id||uid();
-  if((blob.type||'').startsWith('image/')||/\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(name)){
+  if(!opts.audioOnly&&((blob.type||'').startsWith('image/')||/\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(name))){
     const url=URL.createObjectURL(blob);
     const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('Gambar tidak bisa dibaca'));i.src=url});
     const m={id,name,blob,kind:'image',hasVideo:false,hasAudio:false,w:img.naturalWidth,h:img.naturalHeight,dur:0,url,img,thumb:url};
@@ -1081,6 +1081,10 @@ async function registerMedia(blob,name,id){
     renderPanel();return m;
   }
   const info=await probeMedia(blob);
+  if(opts.audioOnly){
+    if(!info.hasAudio)throw new Error('Sumber ini tidak memiliki track audio');
+    info.hasVideo=false;
+  }
   if(!info.hasVideo&&!info.hasAudio)throw new Error('Format tidak dikenali / tidak didukung browser');
   const tempOnly = blob.size > MAX_IDB_BYTES;
   const m={id,name,blob,...info,kind:info.hasVideo?'video':'audio',url:URL.createObjectURL(blob),tempOnly};
@@ -1169,6 +1173,19 @@ function addAudio(mid, start, inPt, outPt){
   S.p.a.push({id:uid(),mid,start:start??S.t,in:i0,out:o0,vol:1,speed:1});
   afterEdit();toast(`Audio ditambahkan (${fmtT(o0-i0)})`);
 }
+function extractAudioFromClip(clipId){
+  const L=videoLayout(S.p).find(x=>x.clip.id===clipId);
+  if(!L)return;
+  const c=L.clip, m=c.mid&&S.media.get(c.mid);
+  if(c.solid||!m||!m.hasAudio)return toast('Klip ini tidak memiliki audio',true);
+  snap();
+  const aClip={id:uid(),mid:c.mid,start:L.start,in:c.in,out:c.out,vol:c.vol??1,speed:c.speed||1};
+  c.mute=true;
+  S.p.a.push(aClip);
+  afterEdit();
+  select('a',aClip.id);
+  toast('✓ Audio diekstrak ke Track Audio & video asli dibisukan');
+}
 function addOverlay(mid){const m=S.media.get(mid);if(!m||m.kind!=='image')return;snap();const o={id:uid(),mid,start:S.t,end:S.t+5,x:.84,y:.16,w:.2,op:1};S.p.o.push(o);afterEdit();select('o',o.id)}
 function removeMedia(mid){
   snap();
@@ -1210,23 +1227,26 @@ function pickVideo(ms,maxH=720){
   const ok=withA.filter(m=>resOf(m)<=maxH);
   return ok[0]||withA[withA.length-1]||v.filter(m=>resOf(m)<=maxH).sort((a,b)=>resOf(b)-resOf(a))[0]||v[0]||null;
 }
-async function loadMedia(item,title,label){
+async function loadMedia(item,title,label,opts={}){
   ST(`⬇ ${label}… 0%`);
   const blob=await fetchBlob(item.dl,(g,t)=>ST(`⬇ ${label}… ${t?Math.round(g/t*100)+'%':fmtB(g)}`));
   const ext=(item.extension||'mp4');
-  return registerMedia(blob,`${title} — ${item.quality||ext}.${ext}`);
+  const suffix=opts.audioOnly?'Audio':(item.quality||ext);
+  return registerMedia(blob,`${title} — ${suffix}.${ext}`,null,opts);
 }
 async function fetchFromUrl(url,mode,title0){
   try{
     ST('Mencari format…');
     const d=await getFormats(url),title=(title0||d.title||'Media').slice(0,60);
     if(mode==='audio'){
-      const a=pickAudio(d.medias)||pickVideo(d.medias,480);if(!a)throw new Error('Tidak ada format audio');
-      const m=await loadMedia(a,title,'Audio');openMonitor(m.id);
+      const a=pickAudio(d.medias)||pickVideo(d.medias,360)||pickVideo(d.medias,480);
+      if(!a)throw new Error('Tidak ada format audio');
+      const m=await loadMedia(a,title,'Audio',{audioOnly:true});
+      openMonitor(m.id);
     }else{
       const v=pickVideo(d.medias,720);if(!v)throw new Error('Tidak ada format video');
       const m=await loadMedia(v,title,'Video');
-      if(noAud(v)||!m.hasAudio){const a=pickAudio(d.medias);if(a)await loadMedia(a,title,'Audio')}
+      if(noAud(v)||!m.hasAudio){const a=pickAudio(d.medias);if(a)await loadMedia(a,title,'Audio',{audioOnly:true})}
       if((m.dur||0)>=180){ai.mid=m.id;S.tab='ai';renderPanel()}else openMonitor(m.id);
     }
     ST('✓ Selesai diunduh ke Bin');
@@ -1238,7 +1258,7 @@ async function processQueue(){
   S.tab='media';renderPanel();
   for(const it of q){
     try{
-      const m=await loadMedia({dl:it.url,extension:it.ext,quality:it.q||''},it.name||'Media',it.kind==='audio'?'Audio':'Video');
+      const m=await loadMedia({dl:it.url,extension:it.ext,quality:it.q||''},it.name||'Media',it.kind==='audio'?'Audio':'Video',{audioOnly:it.kind==='audio'});
       if(it.kind==='audio')addAudio(m.id,it.pair?0:S.t);else addVideo(m.id);
     }catch(e){toast((it.name||'Media')+': '+(e.message||e),true)}
   }
@@ -2150,7 +2170,7 @@ function renderMonitorCard(){
       <div class="bar" style="margin-bottom:0"><button class="btn sm g" data-a="addv" data-m="${m.id}">＋ Ke Track Video</button><button class="btn sm" data-a="addo" data-m="${m.id}">＋ Ke Overlay</button></div></div>`;
   }
   return `<div class="src-mon">
-    <div class="src-mon-hd"><b title="${esc(m.name)}">🎬 Pilih Scene: ${esc(m.name)}</b><button class="btn sm" data-a="mon-close">✕</button></div>
+    <div class="src-mon-hd"><b title="${esc(m.name)}">${m.hasVideo?'🎬':'🎵'} Pilih Scene: ${esc(m.name)}</b><button class="btn sm" data-a="mon-close">✕</button></div>
     <div class="src-mon-stage">${m.hasVideo?`<video id="mon-player" src="${m.url}" controls playsinline preload="metadata"></video>`:`<audio id="mon-player" src="${m.url}" controls playsinline preload="metadata"></audio>`}</div>
     <div class="trim-box">
       <div class="trim-stats"><span>In: <strong id="mon-lbl-in">${fmtT(mon.in)}</strong></span><span>Durasi: <strong id="mon-lbl-len" style="color:var(--g-hover)">${fmtT(mon.out-mon.in)}</strong></span><span>Out: <strong id="mon-lbl-out">${fmtT(mon.out)}</strong></span></div>
@@ -2160,8 +2180,10 @@ function renderMonitorCard(){
     </div>
     <div class="bar" style="margin-bottom:0">
       <button class="btn sm" data-a="mon-playscene">▶ Tes Scene</button>
-      ${m.hasVideo?`<button class="btn sm g" data-a="mon-addv" data-m="${m.id}">＋ Timeline Video</button><button class="btn sm" data-a="mon-beat" data-m="${m.id}">🥁 Ref Beat</button><button class="btn sm" data-a="mon-ai" data-m="${m.id}">✨ AI Clip</button>`:''}
-      ${m.hasAudio&&!m.hasVideo?`<button class="btn sm g" data-a="mon-adda" data-m="${m.id}">＋ Audio</button><button class="btn sm" data-a="mon-beat" data-m="${m.id}">🥁 Beat Cut</button>`:''}
+      ${m.hasVideo?`<button class="btn sm g" data-a="mon-addv" data-m="${m.id}">＋ Timeline Video</button>`:''}
+      ${m.hasAudio?`<button class="btn sm ${m.hasVideo?'':'g'}" data-a="mon-adda" data-m="${m.id}">🎵 ＋ Audio Saja</button>`:''}
+      ${m.hasVideo?`<button class="btn sm" data-a="mon-beat" data-m="${m.id}">🥁 Ref Beat</button><button class="btn sm" data-a="mon-ai" data-m="${m.id}">✨ AI Clip</button>`:''}
+      ${m.hasAudio&&!m.hasVideo?`<button class="btn sm" data-a="mon-beat" data-m="${m.id}">🥁 Beat Cut</button>`:''}
       <button class="btn sm" data-a="mon-reset">Utuh</button>
     </div>
   </div>`;
@@ -2193,8 +2215,8 @@ function panelMedia(pp){
       ${m.hasVideo?`<button class="btn sm" data-a="mon-ai" data-m="${m.id}" title="Analisa otomatis video ini jadi klip viral">✨ AI</button>`:''}
       <button class="btn sm ${mon.mid===m.id?'g':''}" data-a="mon-open" data-m="${m.id}">👁</button>
       ${m.kind==='image'?`<button class="btn sm g" data-a="addo" data-m="${m.id}">＋ Ov</button>`:''}
-      ${m.hasVideo?`<button class="btn sm" data-a="addv" data-m="${m.id}">＋ V</button>`:''}
-      ${m.hasAudio&&!m.hasVideo?`<button class="btn sm" data-a="adda" data-m="${m.id}">＋ A</button>`:''}
+      ${m.hasVideo?`<button class="btn sm" data-a="addv" data-m="${m.id}" title="Tambah ke Track Video">＋ V</button>`:''}
+      ${m.hasAudio?`<button class="btn sm" data-a="adda" data-m="${m.id}" title="Ekstrak audio saja ke Track Audio">＋ A</button>`:''}
       <button class="btn sm" data-a="rm" data-m="${m.id}">✕</button>
     </div></div>`).join('')||'<p class="msg">Bin kosong. Tarik video, foto, atau lagu ke layar ini atau klik <b>📁 Impor file</b>.</p>';
   let body='';
@@ -2210,8 +2232,10 @@ function panelMedia(pp){
 }
 function renderLinkRes(){
   const el=$('link-res');if(!el||!linkRes)return;
-  const rows=linkRes.medias.filter(m=>(m.type==='video'||m.type==='audio')&&m.dl).map((m,i)=>({m,i}));
-  el.innerHTML=`<p class="msg"><b>${esc(linkRes.title||'')}</b><br>Pilih format untuk diunduh ke Bin.</p><div class="bin">`+rows.map(({m,i})=>`<div class="mi"><div class="th">${m.type==='audio'?'🎵':'🎬'}</div><div class="nm"><b>${esc(m.quality||m.extension)}</b><small>${esc((m.extension||'').toUpperCase())} · ${esc(m.size||'—')}</small></div><div class="ac"><button class="btn sm g" data-a="linkfmt" data-i="${i}">⬇ Ambil</button></div></div>`).join('')+'</div>';
+  const rows=linkRes.medias.map((m,i)=>({m,i})).filter(({m})=>(m.type==='video'||m.type==='audio')&&m.dl);
+  el.innerHTML=`<p class="msg"><b>${esc(linkRes.title||'')}</b><br>Pilih format Video atau ekstrak Audio saja ke Bin.</p>
+  <div class="bar"><button class="btn sm g" data-a="linkaudio">🎵 Ambil Audio Saja (Otomatis)</button></div>
+  <div class="bin">`+rows.map(({m,i})=>`<div class="mi"><div class="th">${m.type==='audio'?'🎵':'🎬'}</div><div class="nm"><b>${esc(m.quality||m.extension)}</b><small>${esc((m.extension||'').toUpperCase())} · ${esc(m.size||'—')}</small></div><div class="ac">${m.type==='audio'?`<button class="btn sm g" data-a="linkfmt-a" data-i="${i}">🎵 Audio</button>`:`<button class="btn sm g" data-a="linkfmt" data-i="${i}">⬇ Video</button>${noAud(m)?'':`<button class="btn sm" data-a="linkfmt-a" data-i="${i}" title="Ambil suara saja dari format ini">🎵 Audio</button>`}`}</div></div>`).join('')+'</div>';
 }
 async function doSearch(reset){
   if(srch.busy)return;srch.busy=true;
@@ -2327,7 +2351,7 @@ function panelBeat(pp){
   `;
 }
 
-/* ---- PANEL PROPERTI (REPLACE + SLIP + NUDGE BEAT + SPLIT-SCREEN + PODCAST) ---- */
+/* ---- PANEL PROPERTI (REPLACE + SLIP + NUDGE BEAT + EKSTRAK AUDIO + SPLIT-SCREEN + PODCAST) ---- */
 const SPEEDS=[.25,.5,.75,1,1.25,1.5,2,3,4];
 function ensureSplitObj(it){
   if(!it.split){
@@ -2418,7 +2442,8 @@ function panelProp(pp){
     <div class="sec-lbl"><span>Audio, Kecepatan &amp; Posisi</span></div>
     ${m.kind==='image'?'':`<div class="row"><label>Volume</label><input type="range" id="p-vol" min="0" max="2" step=".05" value="${it.vol??1}"><span id="p-vv" class="val-badge">${Math.round((it.vol??1)*100)}%</span></div>
     <div class="bar"><button class="btn sm" data-vol="0.15">🎵 15%</button><button class="btn sm" data-vol="0.5">50%</button><button class="btn sm" data-vol="1">100%</button><button class="btn sm" data-vol="1.5">🔊 150%</button></div>
-    ${k==='v'&&m.hasAudio?`<div class="row"><label>Bisukan</label><input type="checkbox" id="p-mute" ${it.mute?'checked':''}><span class="hint" style="margin:0">Matikan suara asli video</span></div>`:''}
+    ${k==='v'&&m.hasAudio?`<div class="row"><label>Bisukan</label><input type="checkbox" id="p-mute" ${it.mute?'checked':''}><span class="hint" style="margin:0">Matikan suara asli video</span></div>
+    <div class="bar"><button class="btn sm g" data-p="extract-a">🎵 Ekstrak Audio ke Track 🎵</button></div>`:''}
     <div class="row"><label>Kecepatan</label><select id="p-spd">${SPEEDS.map(v=>`<option value="${v}" ${(it.speed||1)===v?'selected':''}>${v}×</option>`).join('')}</select></div>`}
     ${k==='v'?`<div class="row"><label>Zoom</label><input type="range" id="p-zoom" min="1" max="4" step=".02" value="${it.zoom||1}"></div>
     <div class="row"><label>Geser X</label><input type="range" id="p-ox" min="-1" max="1" step=".01" value="${it.ox||0}"></div>
@@ -3486,7 +3511,7 @@ $('pp').addEventListener('input',e=>{
 });
 
 $('pp').addEventListener('click',async e=>{
-  // 1. Aksi Media Bin & Monitor
+  // 1. Aksi Media Bin, Link, Cari & Monitor
   const ma=e.target.closest('[data-a]');
   if(ma){
     const a=ma.dataset.a,m=ma.dataset.m;
@@ -3515,12 +3540,23 @@ $('pp').addEventListener('click',async e=>{
       const u=$('link-u').value.trim();S.linkUrl=u;if(!/^https?:\/\//i.test(u))return toast('Masukkan link http(s)://…',true);
       ST('Mengambil daftar format…');try{linkRes=await getFormats(u);ST('');renderLinkRes()}catch(err){ST('✗ '+(err.message||err))}
     }
-    else if(a==='linkfmt'){
-      const it=linkRes.medias[+ma.dataset.i];
+    else if(a==='linkaudio'){
+      if(!linkRes)return;
+      const it=pickAudio(linkRes.medias)||pickVideo(linkRes.medias,360)||pickVideo(linkRes.medias,480);
+      if(!it)return toast('Tidak ada sumber audio pada link ini',true);
       try{
-        const mm=await loadMedia(it,(linkRes.title||'Media').slice(0,60),it.type==='audio'?'Audio':'Video');
-        if(it.type!=='audio'&&noAud(it)){const au=pickAudio(linkRes.medias);if(au)await loadMedia(au,(linkRes.title||'').slice(0,60),'Audio')}
-        ST('✓ Ditambahkan ke Bin');if((mm.dur||0)>=180){ai.mid=mm.id;S.tab='ai';renderPanel()}else openMonitor(mm.id);
+        const mm=await loadMedia(it,(linkRes.title||'Media').slice(0,60),'Audio',{audioOnly:true});
+        ST('✓ Audio ditambahkan ke Bin');openMonitor(mm.id);
+      }catch(err){ST('✗ '+(err.message||err))}
+    }
+    else if(a==='linkfmt'||a==='linkfmt-a'){
+      const it=linkRes.medias[+ma.dataset.i];
+      const asAudio=(a==='linkfmt-a'||it.type==='audio');
+      try{
+        const mm=await loadMedia(it,(linkRes.title||'Media').slice(0,60),asAudio?'Audio':'Video',{audioOnly:asAudio});
+        if(!asAudio&&noAud(it)){const au=pickAudio(linkRes.medias);if(au)await loadMedia(au,(linkRes.title||'').slice(0,60),'Audio',{audioOnly:true})}
+        ST(asAudio?'✓ Audio ditambahkan ke Bin':'✓ Ditambahkan ke Bin');
+        if(!asAudio&&(mm.dur||0)>=180){ai.mid=mm.id;S.tab='ai';renderPanel()}else openMonitor(mm.id);
       }catch(err){ST('✗ '+(err.message||err))}
     }
     else if(a==='sgo'){srch.q=$('s-q').value.trim();srch.p=$('s-p').value;if(srch.q)await doSearch(true)}
@@ -3578,7 +3614,7 @@ $('pp').addEventListener('click',async e=>{
   if(e.target.id==='ai-reanalyze'){await runAIClip(true);return}
   if(e.target.id==='ai-cancel'&&ai.ac){ai.ac.abort();return}
 
-  // 5. Aksi Properti (Volume, Split Preset, Auto Facecam / Retrack Podcast, Teks)
+  // 5. Aksi Properti (Volume, Ekstrak Audio, Split Preset, Auto Facecam / Retrack Podcast, Teks)
   const vb=e.target.closest('[data-vol]');
   if(vb&&S.sel&&(S.sel.k==='v'||S.sel.k==='a')){
     const it=findItem(S.sel);if(!it)return;snap();it.vol=+vb.dataset.vol;
@@ -3593,6 +3629,7 @@ $('pp').addEventListener('click',async e=>{
   if(pb&&S.sel){
     const it=findItem(S.sel);if(!it)return;
     if(pb.dataset.p==='vreset'&&S.sel.k==='v'){snap();it.zoom=1;it.ox=0;it.oy=0;renderPanel();S.dirty=true;save();return}
+    if(pb.dataset.p==='extract-a'&&S.sel.k==='v'){extractAudioFromClip(it.id);return}
     if(pb.dataset.p==='autocam'&&S.sel.k==='v'){
       toast('Mendeteksi posisi muka streamer…');snap();
       const ok=await detectSplitCamForClip(it);afterEdit();
@@ -3733,7 +3770,7 @@ window.addEventListener('beforeunload',save);
   await processQueue();
 })();
 try{if('serviceWorker' in navigator)navigator.serviceWorker.register('/editor-offline-sw.js',{scope:'/'}).catch(()=>{})}catch{}
-window.__api={addVideo,addAudio,addOverlay,addText,splitAt,dupSel,delSel,select,seek,play,pause,undo,redo,registerMedia,runExport,fitZoom,newProject,runASR,runAIClip,loadAIClipToTimeline,runBeatCut,replaceVideoClip,revertClipToSolid,nudgeBeatCut,batchFillSolids,setCompareRef,applyDims,snapAt,openMonitor};
+window.__api={addVideo,addAudio,extractAudioFromClip,addOverlay,addText,splitAt,dupSel,delSel,select,seek,play,pause,undo,redo,registerMedia,runExport,fitZoom,newProject,runASR,runAIClip,loadAIClipToTimeline,runBeatCut,replaceVideoClip,revertClipToSolid,nudgeBeatCut,batchFillSolids,setCompareRef,applyDims,snapAt,openMonitor};
 </script>
   
 </body>
