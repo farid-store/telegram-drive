@@ -267,6 +267,70 @@ input,select,textarea{font-family:inherit;color:var(--t1);transition:border-colo
 }
 #empty b{color:var(--g-hover);font-weight:700}
 
+/* ================= DUAL PREVIEW (KIRI SOLID / KANAN REFERENSI) ================= */
+.pv.dual{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:10px;
+  align-items:stretch;
+  justify-items:stretch;
+  padding:8px 10px;
+}
+.pv-pane{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  min-width:0;
+  min-height:0;
+  position:relative;
+  gap:6px;
+}
+.pv-pane.ref-pane{
+  display:none;
+  border-left:1px solid var(--b2);
+  padding-left:10px;
+}
+.pv.dual .pv-pane.ref-pane{display:flex}
+.pv-hd{
+  display:none;
+  width:100%;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+  font-size:.64rem;
+  font-weight:800;
+  letter-spacing:.04em;
+  text-transform:uppercase;
+  color:var(--t2);
+  padding:0 2px;
+  flex:0 0 auto;
+}
+.pv.dual .pv-hd{display:flex}
+.pv-hd b{color:var(--g-hover);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pv-pane.ref-pane .pv-hd b{color:#fde68a}
+.pv-hd-ac{display:flex;align-items:center;gap:4px;flex:0 0 auto}
+.pv-mini{
+  height:20px;
+  padding:0 7px;
+  border-radius:5px;
+  font-size:.62rem;
+  font-weight:700;
+  background:var(--s3);
+  border:1px solid var(--b2);
+  color:var(--t1);
+}
+.pv-mini:hover{background:var(--s4);border-color:var(--amber);color:#fde68a}
+#ref-v{
+  display:block;
+  background:#000;
+  border-radius:6px;
+  box-shadow:0 12px 36px rgba(0,0,0,.85),0 0 0 1px rgba(245,158,11,.35);
+  max-width:100%;
+  max-height:100%;
+  cursor:pointer;
+}
+
 /* ================= TRANSPORT BAR ================= */
 .tp{
   display:flex;
@@ -658,6 +722,8 @@ video.res{width:100%;max-height:220px;border-radius:8px;background:#000;border:1
   .pbar select{max-width:38%}
   .tb{padding:0 10px;height:44px;flex-basis:44px}
   .tabs button{font-size:.6rem}
+  .cml{font-size:0}
+  .cml::before{content:'👁';font-size:.82rem}
 }
 @media(min-width:960px){
   .main{display:grid;grid-template-columns:minmax(0,1fr) 410px;grid-template-rows:minmax(0,1fr)}
@@ -695,14 +761,32 @@ video.res{width:100%;max-height:220px;border-radius:8px;background:#000;border:1
   </header>
   <div class="main">
     <section class="stage">
+      
       <div class="pbar">
         <select id="sel-asp" title="Rasio / ukuran video"></select>
         <select id="sel-fit" title="Cara mengisi bingkai"><option value="fit">Muat (bingkai hitam)</option><option value="fill">Isi penuh (crop)</option><option value="blur">Latar blur</option></select>
         <span class="sp"></span>
+        <label class="snapt" id="cmp-wrap" style="display:none" title="Preview 2 layar: Kiri Timeline/Solid, Kanan Video Referensi Asli"><input type="checkbox" id="cmp-ref"> <span class="cml">👁 2 Layar Ref</span></label>
         <label class="snapt" title="Tampilkan panduan area aman Reels / TikTok / Shorts (tidak ikut terekspor)"><input type="checkbox" id="safez"> <span class="szl">📱 Safe Zone</span></label>
         <label class="snapt" title="Menempel ke playhead & tepi klip lain"><input type="checkbox" id="snap" checked> <span class="snl">🧲 Snap</span></label>
       </div>
-      <div class="pv"><canvas id="cv" width="640" height="360"></canvas><div id="empty"><div>Belum ada klip di timeline.<br>Impor video/lagu di tab <b>Media</b>, buat potongan otomatis di <b>🥁 Beat</b>, atau auto-clip di <b>✨ AI Clip</b>.</div></div></div>
+      <div class="pv" id="pv">
+        <div class="pv-pane main-pane">
+          <div class="pv-hd"><b>🎨 Kiri: Timeline / Solid</b><span id="pv-slot-lbl"></span></div>
+          <canvas id="cv" width="640" height="360"></canvas>
+        </div>
+        <div class="pv-pane ref-pane" id="ref-pane">
+          <div class="pv-hd">
+            <b>🎬 Kanan: Video Referensi</b>
+            <div class="pv-hd-ac">
+              <button class="pv-mini" id="b-ref-cut" title="Tambahkan potongan di posisi ini jika ada cut yang terlewat (S)">✂ Potong (S)</button>
+              <button class="pv-mini" id="b-ref-close" title="Tutup preview referensi">✕</button>
+            </div>
+          </div>
+          <video id="ref-v" muted playsinline preload="auto" title="Klik untuk Putar / Jeda"></video>
+        </div>
+        <div id="empty"><div>Belum ada klip di timeline.<br>Impor video/lagu di tab <b>Media</b>, buat potongan otomatis di <b>🥁 Beat</b>, atau auto-clip di <b>✨ AI Clip</b>.</div></div>
+      </div>
       <div class="tp">
         <button class="ib" id="b-start" title="Ke awal">⏮</button>
         <button class="ib play" id="b-play" title="Putar / jeda (Spasi)">▶</button>
@@ -748,6 +832,7 @@ video.res{width:100%;max-height:220px;border-radius:8px;background:#000;border:1
 <input type="file" id="srt-file" accept=".srt,.vtt,text/plain" hidden/>
 <input type="file" id="rep-file" accept="video/*,image/*" hidden/>
 <input type="file" id="batch-rep-file" accept="video/*,image/*" multiple hidden/>
+
 <script type="module">
 import {
   FONTS, SPLIT_PRESETS, drawText, drawOverlay, drawVideoFrame, videoLayout, clipLen,
@@ -755,9 +840,8 @@ import {
   extractAudioChunksForAI, sampleMediaFrames, buildSplitLayoutFromFaces, buildPodcastTrack, findLocalViralCandidates,
   refineWordTimes
 } from '/vendor/editor-core.mjs';
-// === AKHIR PART 1/3 (Lanjutkan menempel Part 2/3 tepat di bawah baris ini) ===
 
-  /* ================= KOLEKSI FONT SOSIAL MEDIA POPULER ================= */
+/* ================= KOLEKSI FONT SOSIAL MEDIA POPULER ================= */
 const SOCIAL_FONTS = {
   montserrat: "'Montserrat', sans-serif",
   poppins: "'Poppins', sans-serif",
@@ -805,7 +889,7 @@ function toast(m,err){const e=document.createElement('div');e.className='toast'+
 
 /* ================= STATE UTAMA ================= */
 const newP=()=>({w:1280,h:720,fps:30,aspect:'auto',res:720,fit:'fit',v:[],a:[],t:[],o:[]});
-const S={p:newP(),media:new Map(),sel:null,t:0,playing:false,zoom:60,hist:[],fut:[],tab:'media',dirty:true,last:0,boxes:[],snap:true,safeZone:false};
+const S={p:newP(),media:new Map(),sel:null,t:0,playing:false,zoom:60,hist:[],fut:[],tab:'media',dirty:true,last:0,boxes:[],snap:true,safeZone:false,compareRef:false};
 const exp={aspect:'auto',res:720,fps:30,quality:'high',format:'auto',busy:false,ac:null,result:null,url:''};
 const mon={mid:null,in:0,out:0,testing:false};
 const PKEY='vdl_ed_proj';
@@ -853,16 +937,16 @@ const BEAT_COLORS=[
   '#0d9488','#c026d3'
 ];
 const bc={
-  mode:'audio',     // 'audio' (deteksi ketukan musik) | 'video' (deteksi pergantian scene video referensi)
-  src:'auto',       // mode audio: 'auto' (Track Audio) atau mid tertentu
-  refMid:'',        // mode video: mid video referensi di Bin
-  sens:1.45,        // sensitivitas beat audio (0.8 = padat, 2.4 = hanya drop kuat)
-  sceneThresh:0.34, // ambang perubahan scene video referensi (0.18 = sensitif, 0.60 = hanya cut kontras)
-  minGap:0.40,      // jarak minimal antar potongan (detik)
-  every:1,          // ambil tiap 1 / 2 / 4 beat (mode audio)
-  copyAudio:true,   // salin audio video referensi ke Track Audio
-  matchAsp:true,    // sesuaikan rasio proyek dengan video referensi
-  rolling:true,     // geser tepi tanpa merusak sinkronisasi beat setelahnya
+  mode:'audio',
+  src:'auto',
+  refMid:'',
+  sens:1.45,
+  sceneThresh:0.34,
+  minGap:0.40,
+  every:1,
+  copyAudio:true,
+  matchAsp:true,
+  rolling:true,
   busy:false,
   ac:null,
   pr:0,
@@ -1005,6 +1089,7 @@ async function registerMedia(blob,name,id){
   if(!tempOnly) idb.put({id,name,blob,...info,kind:m.kind});
   if(m.hasVideo && !ai.mid) ai.mid = m.id;
   if(m.hasVideo && !bc.refMid) bc.refMid = m.id;
+  syncRefToggle();
   renderPanel();
   if((m.dur||0) <= 1200) loadPeaks(m);
   return m;
@@ -1094,7 +1179,9 @@ function removeMedia(mid){
   ai.cache.delete(mid);
   S.p.v=S.p.v.filter(c=>c.solid||c.mid!==mid);S.p.a=S.p.a.filter(c=>c.mid!==mid);S.p.o=S.p.o.filter(c=>c.mid!==mid);
   const m=S.media.get(mid);if(m)URL.revokeObjectURL(m.url);
-  S.media.delete(mid);idb.del(mid);afterEdit();
+  S.media.delete(mid);idb.del(mid);
+  syncRefToggle();
+  afterEdit();
 }
 
 /* ================= AMBIL MEDIA DARI SERVER (LINK / PENCARIAN / ANTREAN) ================= */
@@ -1167,15 +1254,11 @@ const setBCStat=(t,p)=>{
   if(b)b.style.width=Math.round(bc.pr*100)+'%';
 };
 
-/**
- * 1. Deteksi ketukan beat dari sinyal PCM mono 16kHz (Kick/Bass + Snare Flux)
- */
 function detectBeatsFromPCM(pcm, sr=16000, {sens=1.45, minGap=0.40, every=1}={}){
   const hop=Math.round(sr*0.01), win=Math.round(sr*0.03);
   const nFrames=Math.floor((pcm.length-win)/hop);
   if(nFrames<10)return [];
 
-  // Low-pass ~220Hz untuk menonjolkan kick/bass
   const alpha=(2*Math.PI*220/sr)/(1+2*Math.PI*220/sr);
   const lp=new Float32Array(pcm.length);
   let prev=0;
@@ -1213,9 +1296,6 @@ function detectBeatsFromPCM(pcm, sr=16000, {sens=1.45, minGap=0.40, every=1}={})
   return filtered.filter((_,idx)=>idx%step===0).map(p=>p.t);
 }
 
-/**
- * 2. Deteksi titik pergantian scene dari Video Referensi (Histogram RGB + Luma Diff + Binary Search)
- */
 async function detectSceneCutsFromVideo(blob, {thresh=0.34, minGap=0.35}={}, onProg, signal){
   const url=URL.createObjectURL(blob);
   const v=document.createElement('video');
@@ -1247,7 +1327,7 @@ async function detectSceneCutsFromVideo(blob, {thresh=0.34, minGap=0.35}={}, onP
     await seekTo(t);
     octx.drawImage(v,0,0,cw,ch);
     const data=octx.getImageData(0,0,cw,ch).data;
-    const hist=new Float32Array(48); // 16 R + 16 G + 16 B
+    const hist=new Float32Array(48);
     const luma=new Uint8Array(cw*ch);
     const inv=1/(cw*ch);
     for(let i=0,p=0;i<data.length;i+=4,p++){
@@ -1263,10 +1343,10 @@ async function detectSceneCutsFromVideo(blob, {thresh=0.34, minGap=0.35}={}, onP
   const diffSig=(a,b)=>{
     let hDiff=0;
     for(let i=0;i<48;i++)hDiff+=Math.abs(a.hist[i]-b.hist[i]);
-    hDiff/=6; // 0..1
+    hDiff/=6;
     let pDiff=0;
     for(let i=0;i<a.luma.length;i++)pDiff+=Math.abs(a.luma[i]-b.luma[i]);
-    pDiff/=(a.luma.length*255); // 0..1
+    pDiff/=(a.luma.length*255);
     return hDiff*0.55+pDiff*0.45;
   };
 
@@ -1275,7 +1355,6 @@ async function detectSceneCutsFromVideo(blob, {thresh=0.34, minGap=0.35}={}, onP
     const totalDur=v.duration||0;
     if(totalDur<0.3)throw new Error('Durasi video referensi terlalu pendek');
 
-    // Langkah kasar adaptif (cepat untuk video 15-60 dtk, tetap efisien untuk 2-3 menit)
     const step=totalDur<=45?0.12:(totalDur<=120?0.18:0.25);
     const cuts=[];
     let tPrev=0, sigPrev=await grabSig(0), prevD=0;
@@ -1285,10 +1364,8 @@ async function detectSceneCutsFromVideo(blob, {thresh=0.34, minGap=0.35}={}, onP
       const sigCur=await grabSig(t);
       const d=diffSig(sigPrev,sigCur);
 
-      // Spike perubahan frame: bedakan hard-cut dari panning kamera halus
       const isCut=(d>=thresh)&&(d>=prevD*1.28||d>=thresh*1.35);
       if(isCut){
-        // Perhalus titik potong hingga akurasi ~1 frame (binary search 3x)
         let lo=tPrev, hi=t, sLo=sigPrev, sHi=sigCur;
         for(let iter=0;iter<3;iter++){
           const mid=(lo+hi)/2;
@@ -1300,7 +1377,6 @@ async function detectSceneCutsFromVideo(blob, {thresh=0.34, minGap=0.35}={}, onP
         if(!cuts.length||cutT-cuts[cuts.length-1]>=minGap){
           cuts.push(cutT);
         }
-        // Reset baseline ke frame setelah cut
         tPrev=t; sigPrev=sigCur; prevD=0;
       } else {
         tPrev=t; sigPrev=sigCur; prevD=d;
@@ -1315,9 +1391,6 @@ async function detectSceneCutsFromVideo(blob, {thresh=0.34, minGap=0.35}={}, onP
   }
 }
 
-/**
- * Jalankan Beat Cut (Audio / Scene Video Referensi) -> Layer Solid Kosong Berwarna Berbeda
- */
 async function runBeatCut(){
   if(bc.busy)return;
   bc.busy=true; bc.ac=new AbortController(); bc.pr=0;
@@ -1374,14 +1447,12 @@ async function runBeatCut(){
     bc.cuts=cutPts;
 
     snap();
-    // Jika mode referensi atau sumber Bin audio & belum ada di track audio, pasang di Track Audio
     if(refAudioMid){
       const rm=S.media.get(refAudioMid);
       if(rm&&rm.hasAudio&&!S.p.a.some(a=>a.mid===refAudioMid)){
         S.p.a.push({id:uid(),mid:refAudioMid,start:0,in:0,out:rm.dur||totalDur,vol:1,speed:1});
       }
     }
-    // Sesuaikan rasio proyek bila mode referensi video dan opsi aktif
     if(bc.mode==='video'&&bc.matchAsp&&refMedia&&refMedia.w&&refMedia.h){
       const r=refMedia.w/refMedia.h;
       S.p.aspect=r<0.75?'9:16':(r>1.5?'16:9':(Math.abs(r-1)<0.12?'1:1':'auto'));
@@ -1413,9 +1484,11 @@ async function runBeatCut(){
 
     bc.busy=false;
     S.t=0; seekPending=true;
+    if(bc.mode==='video')S.compareRef=true;
+    syncRefToggle();
     afterEdit(); fitZoom();
     setBCStat(`✓ ${S.p.v.length} layer solid dibuat (${cutPts.length} titik potong · ${bc.mode==='video'?'Referensi Scene':'Beat Audio'})`,1);
-    toast(`✓ ${S.p.v.length} layer solid siap digeser & di-Replace!`);
+    toast(bc.mode==='video'?`✓ ${S.p.v.length} layer solid dibuat — Preview 2 Layar aktif!`:`✓ ${S.p.v.length} layer solid siap digeser & di-Replace!`);
   }catch(err){
     bc.busy=false;
     renderPanel();
@@ -1424,9 +1497,6 @@ async function runBeatCut(){
   }
 }
 
-/**
- * Fitur REPLACE: Ganti slot solid/klip video dengan Video atau Foto tanpa mengubah panjang slot beat
- */
 function replaceVideoClip(clipId, mid, startOffset=0){
   const it=S.p.v.find(c=>c.id===clipId);
   const m=S.media.get(mid);
@@ -1524,8 +1594,48 @@ function recolorSolids(){
   afterEdit();
 }
 
-/* ================= PEMUTAR PRATINJAU (SUPPORT SOLID, FOTO, SPLIT-SCREEN & PODCAST) ================= */
+/* ================= PEMUTAR PRATINJAU & DUAL PREVIEW REFERENSI ================= */
 const els=new Map();
+let fitKey='';
+let seekPending=true;
+const cv=$('cv'),cx=cv.getContext('2d');
+const refV=$('ref-v');
+
+if(refV){
+  refV.addEventListener('loadedmetadata',()=>{
+    const m=S.media.get(bc.refMid);
+    if(m)refV.currentTime=clamp(S.t,0,Math.max(0,(m.dur||1)-0.02));
+  });
+  refV.addEventListener('click',()=>S.playing?pause():play());
+}
+
+function isDualRef(){
+  return !!(S.compareRef&&bc.refMid&&S.media.has(bc.refMid)&&S.media.get(bc.refMid).hasVideo);
+}
+function syncRefToggle(){
+  const hasRef=!!(bc.refMid&&S.media.has(bc.refMid)&&S.media.get(bc.refMid).hasVideo);
+  if(!hasRef)S.compareRef=false;
+  const wrap=$('cmp-wrap'),chk=$('cmp-ref');
+  if(wrap)wrap.style.display=hasRef?'inline-flex':'none';
+  if(chk)chk.checked=S.compareRef;
+  if(!isDualRef()&&refV&&refV.getAttribute('src')){
+    refV.pause();
+    refV.removeAttribute('src');
+    refV.dataset.mid='';
+    refV.load();
+  }
+  fitKey='';
+  S.dirty=true;
+}
+function setCompareRef(on){
+  const hasRef=!!(bc.refMid&&S.media.has(bc.refMid)&&S.media.get(bc.refMid).hasVideo);
+  if(on&&!hasRef)return toast('Pilih Video Referensi dulu di tab 🥁 Beat',true);
+  S.compareRef=!!on;
+  seekPending=true;
+  syncRefToggle();
+  if(S.tab==='beat')renderPanel();
+}
+
 function elFor(key,mid){
   let e=els.get(key);
   if(!e){
@@ -1554,7 +1664,6 @@ function gc(){
   ensureEls();
 }
 function activeV(t){const L=videoLayout(S.p);if(!L.length)return null;for(const x of L)if(t>=x.start&&t<x.end)return x;return t>=L[L.length-1].end?L[L.length-1]:null}
-let seekPending=true;
 function syncEl(e,expected,shouldPlay,vol,rate){
   if(!e)return;
   e.volume=clamp(vol,0,1);
@@ -1583,15 +1692,48 @@ function sync(){
     const sp=c.speed||1,on=t>=c.start&&t<c.start+clipLen(c);
     if(on)syncEl(e,c.in+(t-c.start)*sp,true,c.vol??1,sp);else if(!e.paused)e.pause();
   }
+  if(refV&&isDualRef()){
+    const rm=S.media.get(bc.refMid);
+    if(refV.dataset.mid!==rm.id){
+      refV.dataset.mid=rm.id;
+      refV.src=rm.url;
+    }
+    const rDur=Math.max(0,(rm.dur||0)-0.02);
+    const rt=clamp(t,0,rDur);
+    if(S.playing&&t<rDur){
+      if(Math.abs(refV.currentTime-rt)>0.14)refV.currentTime=rt;
+      if(refV.paused)refV.play().catch(()=>{});
+    }else{
+      if(!refV.paused)refV.pause();
+      if(seekPending&&refV.readyState>=1&&Math.abs(refV.currentTime-rt)>0.012){
+        refV.currentTime=rt;
+      }
+    }
+  }
   seekPending=false;
 }
-const cv=$('cv'),cx=cv.getContext('2d');
+
 function fitCanvas(){
-  const pv=document.querySelector('.pv'),aw=Math.max(40,pv.clientWidth-24),ah=Math.max(40,pv.clientHeight-24),a=S.p.w/S.p.h;
+  const pv=$('pv')||document.querySelector('.pv');
+  const dual=isDualRef();
+  pv.classList.toggle('dual',dual);
+
+  const aw=dual?Math.max(40,(pv.clientWidth-42)/2):Math.max(40,pv.clientWidth-24);
+  const ah=dual?Math.max(40,pv.clientHeight-46):Math.max(40,pv.clientHeight-24);
+  const a=S.p.w/S.p.h;
   let w=aw,h=w/a;if(h>ah){h=ah;w=h*a}
-  cv.style.width=Math.max(40,Math.floor(w))+'px';cv.style.height=Math.max(40,Math.floor(h))+'px';
+  cv.style.width=Math.max(40,Math.floor(w))+'px';
+  cv.style.height=Math.max(40,Math.floor(h))+'px';
+
+  if(dual&&refV){
+    const rm=S.media.get(bc.refMid);
+    const ra=(rm&&rm.w&&rm.h)?(rm.w/rm.h):a;
+    let rw=aw,rh=rw/ra;if(rh>ah){rh=ah;rw=rh*ra}
+    refV.style.width=Math.max(40,Math.floor(rw))+'px';
+    refV.style.height=Math.max(40,Math.floor(rh))+'px';
+  }
 }
-let fitKey='';
+
 function formatSampleText(mode, casing){
   let s = mode==='1' ? 'CONTOH' : mode==='2' ? 'CONTOH TEKS' : mode==='5' ? 'CONTOH TEKS SUBTITLE VIRAL' : 'Contoh tampilan ukuran & posisi subtitle otomatis';
   if(casing==='upper') return s.toUpperCase();
@@ -1620,9 +1762,12 @@ function drawSafeZone(ctx, W, H){
 function draw(){
   const sc=Math.min(1,960/Math.max(S.p.w,S.p.h)),W=Math.max(2,Math.round(S.p.w*sc)),H=Math.max(2,Math.round(S.p.h*sc));
   if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}
-  const fk=S.p.w+'x'+S.p.h;if(fk!==fitKey){fitKey=fk;fitCanvas()}
+  const fk=S.p.w+'x'+S.p.h+(isDualRef()?':2:'+bc.refMid:':1');
+  if(fk!==fitKey){fitKey=fk;fitCanvas()}
   cx.fillStyle='#000';cx.fillRect(0,0,W,H);
   const A=activeV(S.t);
+  const slbl=$('pv-slot-lbl');
+  if(slbl)slbl.textContent=A?(A.clip.solid?(A.clip.label||'Solid'):((S.media.get(A.clip.mid)||{}).name||'').slice(0,18)):'Kosong';
   if(A){
     if(A.clip.solid){
       cx.fillStyle=A.clip.color||'#10b981';
@@ -1680,7 +1825,7 @@ function updatePH(){
   const phx=26+S.t*S.zoom;$('ph').style.left=phx+'px';
   if(S.playing&&!laneLock){const tl=$('tl');if(phx>tl.scrollLeft+tl.clientWidth-30||phx<tl.scrollLeft+26)tl.scrollLeft=Math.max(0,phx-80)}
   $('time').textContent=fmtT(S.t)+' / '+fmtT(dur());
-  $('empty').style.display=S.p.v.length||S.p.t.length||S.p.o.length||S.tab==='sub'?'none':'grid';
+  $('empty').style.display=S.p.v.length||S.p.t.length||S.p.o.length||S.tab==='sub'||isDualRef()?'none':'grid';
   $('b-play').textContent=S.playing?'⏸':'▶';
 }
 function tick(now){
@@ -1690,8 +1835,8 @@ function tick(now){
   requestAnimationFrame(tick);
 }
 function play(){if(dur()<=0)return;const mp=$('mon-player');if(mp&&!mp.paused)mp.pause();if(S.t>=dur()-0.05)S.t=0;S.playing=true;S.dirty=true}
-function pause(){S.playing=false;for(const e of els.values())e.pause();S.dirty=true}
-function seek(t){S.t=clamp(t,0,dur());seekPending=true;S.dirty=true;if(S.playing){for(const e of els.values())e.pause()}}
+function pause(){S.playing=false;for(const e of els.values())e.pause();if(refV&&!refV.paused)refV.pause();S.dirty=true}
+function seek(t){S.t=clamp(t,0,dur());seekPending=true;S.dirty=true;if(S.playing){for(const e of els.values())e.pause();if(refV&&!refV.paused)refV.pause()}}
 
 /* ================= TIMELINE (DENGAN WARNA SOLID & ROLLING EDIT BEAT) ================= */
 const ZMIN=0.25,ZMAX=1500;
@@ -2166,6 +2311,7 @@ function panelBeat(pp){
     <div class="bar">
       <button class="btn sm" data-bc="split">✂ Potong Manual di Playhead</button>
       <button class="btn sm" data-bc="recolor" ${solidCount?'':'disabled'}>🎨 Acak Warna</button>
+      ${bc.refMid&&S.media.has(bc.refMid)?`<button class="btn sm ${S.compareRef?'g':''}" data-bc="cmp">${S.compareRef?'✓ 2 Layar Aktif':'👁 Bandingkan 2 Layar'}</button>`:''}
     </div>
     <div class="prog"><i id="bc-bar" style="width:${Math.round(bc.pr*100)}%"></i></div>
     <div class="st" id="bc-st">${esc(bc.st)}</div>
@@ -2327,7 +2473,7 @@ $('pp').addEventListener('change',propEdit((it,el)=>{
     renderPanel();
   }
 }));
-// === AKHIR PART 2/3 (Lanjutkan menempel Part 3/3 tepat di bawah baris ini) ===
+// === AKHIR PART 1/2 (Lanjutkan menempel Part 2/2 tepat di bawah baris ini) ===
 
 const LANGS=[['auto','Otomatis (ID + EN)',null],['id','Indonesia','indonesian'],['en','English','english'],['ms','Melayu','malay'],['ar','Arab','arabic'],['ja','Jepang','japanese'],['ko','Korea','korean'],['zh','Mandarin','chinese'],['hi','Hindi','hindi'],['es','Spanyol','spanish'],['fr','Prancis','french'],['de','Jerman','german'],['pt','Portugis','portuguese'],['ru','Rusia','russian'],['tr','Turki','turkish'],['th','Thai','thai'],['vi','Vietnam','vietnamese']];
 
@@ -2939,7 +3085,7 @@ async function loadAIClipToTimeline(clipId) {
   }
 }
 
-/* ================= EKSPOR & RASIO ================= */
+/* ================= EKSPOR, RASIO & TOMBOL DUAL PREVIEW ================= */
 const ASP={'16:9':16/9,'9:16':9/16,'1:1':1,'4:5':4/5,'4:3':4/3,'3:4':3/4,'21:9':21/9};
 const ASP_OPTS=[['auto','Rasio: asli'],['16:9','16:9 Lanskap'],['9:16','9:16 Shorts/Reels/TikTok'],['1:1','1:1 Kotak'],['4:5','4:5 Feed'],['4:3','4:3'],['3:4','3:4'],['21:9','21:9 Sinema']];
 function fit2(a,short){let w,h;if(a>=1){h=short;w=Math.round(short*a)}else{w=short;h=Math.round(short/a)}return[w+(w%2),h+(h%2)]}
@@ -2959,6 +3105,9 @@ $('sel-asp').addEventListener('change',e=>{snap();S.p.aspect=e.target.value;appl
 $('sel-fit').addEventListener('change',e=>{snap();S.p.fit=e.target.value;save();S.dirty=true});
 $('snap').addEventListener('change',e=>{S.snap=e.target.checked});
 $('safez').addEventListener('change',e=>{S.safeZone=e.target.checked;S.dirty=true});
+if($('cmp-ref'))$('cmp-ref').addEventListener('change',e=>setCompareRef(e.target.checked));
+if($('b-ref-cut'))$('b-ref-cut').addEventListener('click',()=>splitAt(S.t));
+if($('b-ref-close'))$('b-ref-close').addEventListener('click',()=>setCompareRef(false));
 
 function panelExp(pp){
   const [w,h]=dims();
@@ -3001,9 +3150,10 @@ async function newProject(){
   pause();for(const e of els.values()){e.pause();e.removeAttribute('src')}els.clear();
   for(const m of S.media.values())URL.revokeObjectURL(m.url);
   if(exp.url){URL.revokeObjectURL(exp.url);exp.url=''}
-  S.media.clear();S.p=newP();S.sel=null;S.t=0;S.hist=[];S.fut=[];exp.result=null;mon.mid=null;
+  S.media.clear();S.p=newP();S.sel=null;S.t=0;S.hist=[];S.fut=[];S.compareRef=false;exp.result=null;mon.mid=null;
   ai.mid='';ai.clips=[];ai.loadedId=null;ai.cache.clear();
   bc.refMid='';bc.src='auto';bc.cuts=[];bc.st='';bc.pr=0;
+  syncRefToggle();
   await idb.clear();save();renderTL();renderPanel();S.dirty=true;updBtns();
 }
 
@@ -3267,23 +3417,20 @@ $('batch-rep-file').addEventListener('change',async e=>{
 /* ================= EVENT DELEGATION TERPADU PANEL KANAN (#pp) ================= */
 $('pp').addEventListener('change',e=>{
   const id=e.target.id;if(!id)return;
-  // Panel Ekspor
   if(id.startsWith('x-')){
     if(id==='x-res')S.p.res=+e.target.value;else if(id==='x-fps')exp.fps=+e.target.value;
     else if(id==='x-q')exp.quality=e.target.value;else if(id==='x-f')exp.format=e.target.value;
     applyDims();S.p.fps=exp.fps;save();S.dirty=true;renderPanel();return;
   }
-  // Panel Beat Cut & Video Referensi
   if(id.startsWith('bc-')){
     if(id==='bc-src')bc.src=e.target.value;
-    else if(id==='bc-ref')bc.refMid=e.target.value;
+    else if(id==='bc-ref'){bc.refMid=e.target.value;syncRefToggle();renderPanel()}
     else if(id==='bc-every')bc.every=+e.target.value||1;
     else if(id==='bc-copya')bc.copyAudio=e.target.checked;
     else if(id==='bc-masp')bc.matchAsp=e.target.checked;
     else if(id==='bc-roll')bc.rolling=e.target.checked;
     return;
   }
-  // Panel AI Clip
   if(id.startsWith('ai-')){
     if(id==='ai-mid'){ai.mid=e.target.value;ai.clips=[];ai.loadedId=null;renderPanel()}
     else if(id==='ai-tmode'){ai.transcribeMode=e.target.value;try{localStorage.setItem('vdl_ed_ai_mode',ai.transcribeMode)}catch{}renderPanel()}
@@ -3303,7 +3450,6 @@ $('pp').addEventListener('change',e=>{
     else if(id==='ai-max'){ai.maxDur=clamp(+e.target.value||65,ai.minDur+5,180)}
     return;
   }
-  // Panel Subtitle
   if(id.startsWith('a-')){
     if(id==='a-src')asr.src=e.target.value;
     else if(id==='a-lang')asr.lang=e.target.value;
@@ -3349,7 +3495,7 @@ $('pp').addEventListener('click',async e=>{
     else if(a==='mon-ai'){ai.mid=m;S.tab='ai';renderPanel()}
     else if(a==='mon-beat'){
       const md=S.media.get(m);
-      if(md&&md.hasVideo){bc.mode='video';bc.refMid=m}
+      if(md&&md.hasVideo){bc.mode='video';bc.refMid=m;syncRefToggle()}
       else if(md&&md.hasAudio){bc.mode='audio';bc.src=m}
       S.tab='beat';renderPanel();
     }
@@ -3393,6 +3539,7 @@ $('pp').addEventListener('click',async e=>{
     else if(act==='cancel'&&bc.ac)bc.ac.abort();
     else if(act==='split')splitAt(S.t);
     else if(act==='recolor')recolorSolids();
+    else if(act==='cmp')setCompareRef(!S.compareRef);
     else if(act==='batch-file')$('batch-rep-file').click();
     else if(act==='batch-bin'){
       const ids=[...S.media.values()].filter(m=>m.hasVideo||m.kind==='image').map(m=>m.id);
@@ -3550,7 +3697,7 @@ addEventListener('keydown',e=>{
   else if((e.ctrlKey||e.metaKey)&&k==='y'){e.preventDefault();redo()}
 });
 addEventListener('resize',()=>{fitKey='';renderTL();S.dirty=true});
-if(window.ResizeObserver)new ResizeObserver(()=>{fitKey='';S.dirty=true}).observe(document.querySelector('.pv'));
+if(window.ResizeObserver)new ResizeObserver(()=>{fitKey='';S.dirty=true}).observe($('pv')||document.querySelector('.pv'));
 window.addEventListener('beforeunload',save);
 
 /* ================= INISIALISASI ================= */
@@ -3570,6 +3717,8 @@ window.addEventListener('beforeunload',save);
       if(m.kind==='image'){m.img=await new Promise(res=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>res(null);i.src=m.url});m.thumb=m.url}
       else{m.thumb=m.hasVideo?await thumbOf(m.url):'';if((m.dur||0)<=1200)loadPeaks(m)}
       S.media.set(m.id,m);
+      if(m.hasVideo&&!ai.mid)ai.mid=m.id;
+      if(m.hasVideo&&!bc.refMid)bc.refMid=m.id;
     }
     if(saved&&((rows&&rows.length)||(saved.v&&saved.v.some(c=>c.solid)))){
       S.p=Object.assign(newP(),saved);
@@ -3579,12 +3728,13 @@ window.addEventListener('beforeunload',save);
       exp.fps=S.p.fps||30;
     }
   }catch{}
-  normP();applyDims();syncProjBar();
+  normP();applyDims();syncProjBar();syncRefToggle();
   gc();renderTL();renderPanel();fitZoom();requestAnimationFrame(tick);
   await processQueue();
 })();
 try{if('serviceWorker' in navigator)navigator.serviceWorker.register('/editor-offline-sw.js',{scope:'/'}).catch(()=>{})}catch{}
-window.__api={addVideo,addAudio,addOverlay,addText,splitAt,dupSel,delSel,select,seek,play,pause,undo,redo,registerMedia,runExport,fitZoom,newProject,runASR,runAIClip,loadAIClipToTimeline,runBeatCut,replaceVideoClip,revertClipToSolid,nudgeBeatCut,batchFillSolids,applyDims,snapAt,openMonitor};
+window.__api={addVideo,addAudio,addOverlay,addText,splitAt,dupSel,delSel,select,seek,play,pause,undo,redo,registerMedia,runExport,fitZoom,newProject,runASR,runAIClip,loadAIClipToTimeline,runBeatCut,replaceVideoClip,revertClipToSolid,nudgeBeatCut,batchFillSolids,setCompareRef,applyDims,snapAt,openMonitor};
 </script>
+  
 </body>
 </html>
