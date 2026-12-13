@@ -111,7 +111,7 @@ nav::before{
   display:flex;align-items:center;justify-content:center;flex-shrink:0;
 }
 .logo b{color:var(--gn);font-weight:800}
-.nav-right{display:flex;align-items:center;gap:8px}
+.nav-right{display:flex;align-items:center;gap:7px}
 .nbadge{
   font-size:.68rem;font-weight:600;padding:6px 11px;border-radius:var(--r2);
   background:rgba(17,20,26,.85);color:var(--t2);border:1px solid var(--b1);
@@ -121,7 +121,7 @@ nav::before{
   border:none;background:linear-gradient(135deg,#34D399,#10B981);color:#04120B;cursor:pointer;
 }
 .bw-open{
-  display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;
+  display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 13px;
   border-radius:var(--r2);border:1px solid rgba(52,211,153,.35);
   background:rgba(52,211,153,.14);color:#A7F3D0;
   font-size:.74rem;font-weight:700;cursor:pointer;white-space:nowrap;
@@ -506,7 +506,7 @@ h1 em{font-style:normal;color:var(--gn)}
 .pgb i{display:block;height:100%;width:0;background:var(--gn);transition:width .14s linear}
 .hls-tag{font-size:.58rem;font-weight:800;padding:2px 6px;border-radius:5px;background:var(--am);color:#090A0D;flex-shrink:0}
 
-/* ================= QR CODE DIRECT DOWNLOAD MODAL ================= */
+/* ================= QR CODE DIRECT DL & SCANNER MODAL ================= */
 .qr-ov{
   position:fixed;inset:0;z-index:950;background:rgba(0,0,0,.84);
   backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;
@@ -514,29 +514,63 @@ h1 em{font-style:normal;color:var(--gn)}
 }
 .qr-modal{
   background:var(--s1);border:1px solid var(--b2);border-radius:24px;
-  padding:18px;width:min(100%,370px);text-align:center;box-shadow:var(--shadow);
+  padding:18px;width:min(100%,375px);text-align:center;box-shadow:var(--shadow);
 }
 .qr-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px}
 .qr-top b{font-size:.92rem;color:var(--tx);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qr-sub{font-size:.73rem;color:var(--t2);line-height:1.5;margin-bottom:12px}
-.qr-tabs{display:flex;gap:4px;background:#0B0E13;padding:3px;border-radius:var(--r2);border:1px solid var(--b1);margin-bottom:12px}
+.qr-tabs{display:flex;gap:4px;background:#0B0E13;padding:3px;border-radius:var(--r2);border:1px solid var(--b1);margin-bottom:10px}
 .qr-tab{
   flex:1;padding:6px 8px;border:none;border-radius:var(--r2);background:transparent;
   color:var(--t2);font-size:.7rem;font-weight:700;cursor:pointer;transition:.16s;
 }
 .qr-tab.on{background:var(--gn);color:#04120B}
+.qr-warn{
+  font-size:.69rem;color:var(--am);background:rgba(251,191,36,.1);
+  border:1px solid rgba(251,191,36,.3);border-radius:10px;
+  padding:7px 10px;margin-bottom:10px;line-height:1.45;text-align:left;
+}
 .qr-img-wrap{
-  width:246px;height:246px;margin:0 auto 12px;padding:12px;
+  width:248px;height:248px;margin:0 auto 12px;padding:12px;
   background:#FFFFFF;border-radius:18px;display:flex;align-items:center;justify-content:center;
   box-shadow:0 8px 24px rgba(0,0,0,.4);
 }
-.qr-img-wrap img{width:100%;height:100%;display:block;object-fit:contain}
+.qr-img-wrap img{width:100%;height:100%;display:block;object-fit:contain;image-rendering:pixelated}
 .qr-url{
   font-family:'JetBrains Mono',monospace;font-size:.66rem;color:var(--t3);
   background:#0B0E13;border:1px solid var(--b1);border-radius:10px;
   padding:7px 10px;margin-bottom:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .qr-acts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.qrs-stage{
+  position:relative;width:100%;aspect-ratio:1/1;max-height:300px;
+  background:#05070A;border-radius:18px;overflow:hidden;
+  border:1px solid var(--b2);margin-bottom:12px;
+  display:flex;align-items:center;justify-content:center;
+}
+.qrs-stage video{width:100%;height:100%;object-fit:cover;display:block}
+.qrs-frame{
+  position:absolute;inset:16%;border-radius:16px;pointer-events:none;
+  border:2px solid rgba(52,211,153,.85);
+  box-shadow:0 0 0 999px rgba(0,0,0,.45);
+}
+.qrs-line{
+  position:absolute;left:8%;right:8%;height:2px;top:10%;
+  background:linear-gradient(90deg,transparent,#34D399,transparent);
+  box-shadow:0 0 10px #34D399;
+  animation:qrsScan 2s ease-in-out infinite alternate;
+}
+@keyframes qrsScan{from{top:10%}to{top:88%}}
+.qrs-msg{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:8px;padding:16px;
+  background:rgba(7,9,12,.86);font-size:.76rem;color:var(--t2);text-align:center;
+}
+.qrs-opt{
+  display:flex;align-items:center;justify-content:center;gap:7px;
+  font-size:.74rem;color:var(--tx);margin-bottom:11px;cursor:pointer;user-select:none;
+}
+.qrs-opt input{accent-color:var(--gn);width:15px;height:15px;cursor:pointer}
 
 /* ================= SECTIONS: FEATURE CARDS & PLATFORMS ================= */
 .sec{margin-top:26px}
@@ -684,7 +718,6 @@ h1 em{font-style:normal;color:var(--gn)}
 .tv-err{display:flex;flex-direction:column;gap:10px;align-items:center;color:var(--am);max-width:420px}
 .tv-eb{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 
-/* Per-Screen Audio & Quality Strip (Dual TV & Audio Controls) */
 .tv-sctrl{
   display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;
   padding:8px 10px;background:#0D1017;border-top:1px solid var(--b1);
@@ -710,7 +743,6 @@ h1 em{font-style:normal;color:var(--gn)}
 }
 .tv-mini-btn:hover{color:var(--tx);border-color:var(--gn)}
 
-/* Floating Mini-Player saat scroll daftar channel */
 .tv-grid.floating{
   position:fixed;right:14px;bottom:calc(80px + env(safe-area-inset-bottom,0px));
   width:min(280px,68vw);z-index:350;display:block;
@@ -1084,6 +1116,10 @@ footer a:hover{color:var(--gn)}
       <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm6.9 6h-3a15 15 0 0 0-1.4-3.6A8 8 0 0 1 18.9 8ZM12 4c.8 1 1.5 2.4 1.9 4h-3.8c.4-1.6 1.1-3 1.9-4ZM4.3 14a8 8 0 0 1 0-4h3.4a16 16 0 0 0 0 4H4.3Zm.8 2h3a15 15 0 0 0 1.4 3.6A8 8 0 0 1 5.1 16Zm3-8h-3a8 8 0 0 1 4.4-3.6A15 15 0 0 0 8.1 8ZM12 20c-.8-1-1.5-2.4-1.9-4h3.8c-.4 1.6-1.1 3-1.9 4Zm2.3-6H9.7a14 14 0 0 1 0-4h4.6a14 14 0 0 1 0 4Zm.2 5.6c.6-1 1.1-2.2 1.4-3.6h3a8 8 0 0 1-4.4 3.6ZM16.3 14a16 16 0 0 0 0-4h3.4a8 8 0 0 1 0 4h-3.4Z"/></svg>
       <span>Browser</span>
     </button>
+    <button class="bw-open" type="button" onclick="openQrScanner()" title="Scan QR untuk langsung download">
+      <svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4V4zm10 0h6v6h-2V6h-4V4zM4 14h2v4h4v2H4v-6zm14 4v-4h2v6h-6v-2h4zM9 9h6v6H9V9z"/></svg>
+      <span>Scan QR</span>
+    </button>
     <div class="nbadge">1000+ Platform</div>
     <div class="grid-dots" onclick="document.querySelector('.sec')?.scrollIntoView({behavior:'smooth'})" title="Menu Fitur">
       <i></i><i></i><i></i><i></i>
@@ -1139,7 +1175,7 @@ footer a:hover{color:var(--gn)}
         <h1>Cari &amp; download video dari <em>platform apapun</em></h1>
         <div class="hero-pill"><div class="live-dot"></div>No Watermark · 4K</div>
       </div>
-      <p class="hero-sub">Tempel tautan video (YouTube, TikTok, IG, FB, X, dll) atau tekan <b>Ctrl+V</b> di mana saja — atau langsung ketik judul untuk mencari.</p>
+      <p class="hero-sub">Tempel tautan video (YouTube, TikTok, IG, FB, X, dll), tekan <b>Ctrl+V</b> di mana saja, scan QR, atau ketik judul untuk mencari.</p>
     </div>
     <div class="search-row">
       <input class="url-input" id="url-input" type="text" enterkeyhint="search"
@@ -1162,6 +1198,10 @@ footer a:hover{color:var(--gn)}
         <button class="qb" type="button" onclick="bwOpen()">
           <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Z"/></svg>
           Browser
+        </button>
+        <button class="qb" type="button" onclick="openQrScanner()">
+          <svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4V4zm10 0h6v6h-2V6h-4V4zM4 14h2v4h4v2H4v-6zm14 4v-4h2v6h-6v-2h4zM9 9h6v6H9V9z"/></svg>
+          Scan QR
         </button>
         <select class="pref-sel" id="pref-q" onchange="setPrefQ(this.value)" title="Preferensi kualitas default tombol cepat" aria-label="Preferensi kualitas default">
           <option value="best">⚡ Default: Terbaik</option>
@@ -1321,13 +1361,13 @@ footer a:hover{color:var(--gn)}
         <h4>4K Ultra HD</h4>
         <p>Unduh video resolusi penuh hingga 2160p &amp; 1080p</p>
       </div>
-      <div class="fc" onclick="pickPlatform('TikTok')">
+      <div class="fc" onclick="openQrScanner()">
         <div class="fci">
-          <span class="fc-badge" style="color:#FB7185">CLEAN HD</span>
-          <div class="fc-svg"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5 5 6v6c0 5 3 9.3 7 10.5 4-1.2 7-5.5 7-10.5V6l-7-3.5z" stroke="#FB7185" stroke-width="1.8" fill="rgba(251,113,133,.12)"/><path d="m9 12 2 2 4-4" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <span class="fc-badge" style="color:#FB7185">INSTAN QR</span>
+          <div class="fc-svg"><svg viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7" height="7" rx="1.5" stroke="#FB7185" stroke-width="1.8" fill="rgba(251,113,133,.14)"/><rect x="14" y="3" width="7" height="7" rx="1.5" stroke="#FFFFFF" stroke-width="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.5" stroke="#FFFFFF" stroke-width="1.8"/><path d="M14 14h3v3h-3v-3zm4 4h3v3h-3v-3z" fill="#FB7185"/></svg></div>
         </div>
-        <h4>No Watermark</h4>
-        <p>TikTok, Reels &amp; Shorts bersih tanpa tanda air</p>
+        <h4>QR Scanner</h4>
+        <p>Scan QR langsung di web &amp; otomatis unduh tanpa klik lagi</p>
       </div>
       <div class="fc" onclick="setMode('tv')">
         <div class="fci">
@@ -2496,7 +2536,7 @@ async function fillMeta(url){
 }
 
 // ============================================================
-// LABEL KUALITAS, PREFERENSI, QR DIRECT DOWNLOAD & RENDER HASIL
+// LABEL KUALITAS, PREFERENSI, QR DIRECT DL & SCANNER QR BAWAAN
 // ============================================================
 function getQCls(v){
   const s=String(v).toLowerCase();
@@ -2617,7 +2657,7 @@ function renderResult(data,url,p){
 }
 
 function qrImgApi(text){
-  return 'https://api.qrserver.com/v1/create-qr-code/?size=280x280&ecc=M&margin=6&data='+encodeURIComponent(text);
+  return 'https://api.qrserver.com/v1/create-qr-code/?size=320x320&ecc=L&margin=4&data='+encodeURIComponent(text);
 }
 
 function openQrModal(i){
@@ -2626,9 +2666,12 @@ function openQrModal(i){
   const{label}=parseQ(m.quality,m.extension);
   const href=getDownloadHref(m);
   const directUrl=href?(isSameOrigin(href)?location.origin+href:href):'';
-  const autoUrl=location.origin+location.pathname+'?url='+encodeURIComponent(CUR.url)+'&autodl=1'+(m.quality?'&q='+encodeURIComponent(m.quality):'');
-  const preferDirect=!!directUrl&&directUrl.length<=850;
-  let mode=preferDirect?'direct':'auto';
+  const qParam=(m.quality&&String(m.quality).length<=18)?('&q='+encodeURIComponent(m.quality)):'';
+  const basePath=location.pathname==='/index.html'?'/':location.pathname;
+  const autoUrl=location.origin+basePath+'?url='+encodeURIComponent(CUR.url)+'&autodl=1'+qParam;
+
+  const directTooLong=directUrl.length>220;
+  let mode=(directUrl&&!directTooLong)?'direct':'auto';
 
   const ov=document.createElement('div');
   ov.className='qr-ov';ov.id='qr-ov';
@@ -2640,13 +2683,14 @@ function openQrModal(i){
     </div>
     <p class="qr-sub" id="qr-sub"></p>
     <div class="qr-tabs">
-      <button class="qr-tab" id="qr-t-direct" type="button"${directUrl?'':' disabled'}>⚡ Link File Langsung</button>
-      <button class="qr-tab" id="qr-t-auto" type="button">🔄 Auto-Grab (Ringkas)</button>
+      <button class="qr-tab" id="qr-t-auto" type="button">⚡ Auto-DL Ringkas</button>
+      <button class="qr-tab" id="qr-t-direct" type="button"${directUrl?'':' disabled'}>🔗 File Langsung</button>
     </div>
+    <div class="qr-warn" id="qr-warn" hidden></div>
     <div class="qr-img-wrap"><img id="qr-img" alt="QR Code Download" referrerpolicy="no-referrer"></div>
     <div class="qr-url" id="qr-url"></div>
     <div class="qr-acts">
-      <button class="eb" type="button" id="qr-copy">📋 Salin Link QR</button>
+      <button class="eb" type="button" id="qr-copy">📋 Salin Link</button>
       <button class="eb" type="button" id="qr-open" style="background:var(--gn);color:#04120B;border-color:var(--gn)">↗ Buka Link</button>
     </div>
   </div>`;
@@ -2663,8 +2707,15 @@ function openQrModal(i){
     $('qr-t-direct').classList.toggle('on',mode==='direct');
     $('qr-t-auto').classList.toggle('on',mode==='auto');
     $('qr-sub').textContent=mode==='direct'
-      ?'Scan dengan kamera HP — file video/audio langsung terunduh otomatis tanpa buka halaman cari.'
-      :'Scan dengan kamera HP — VaultDL terbuka dan langsung mengekstrak & mengunduh otomatis (cocok untuk link panjang / beda IP).';
+      ?'Scan QR ini untuk langsung mengunduh file tanpa membuka halaman VaultDL.'
+      :'QR paling renggang & cepat discan — begitu discan, VaultDL langsung mengekstrak & mengunduh otomatis tanpa klik lagi.';
+    const warn=$('qr-warn');
+    if(mode==='direct'&&directTooLong){
+      warn.hidden=false;
+      warn.textContent=`⚠ URL langsung terlalu panjang (${directUrl.length} karakter) sehingga titik QR sangat rapat. Disarankan pakai tab "Auto-DL Ringkas" agar 100% mudah discan.`;
+    }else{
+      warn.hidden=true;
+    }
     $('qr-img').src=qrImgApi(u);
     $('qr-url').textContent=u;
     $('qr-url').title=u;
@@ -2675,6 +2726,241 @@ function openQrModal(i){
   $('qr-copy').onclick=()=>copyText(curLink()).then(ok=>toast(ok?'Link QR disalin':'Gagal menyalin',ok?'success':'error'));
   $('qr-open').onclick=()=>window.open(curLink(),'_blank','noopener,noreferrer');
   sync();
+}
+
+// ============================================================
+// BUILT-IN QR SCANNER (KAMERA LANGSUNG + GALERI, AUTO-DOWNLOAD)
+// ============================================================
+const QRS={stream:null,raf:0,active:false,facing:'environment',detector:null,lastTick:0,canvas:null,ctx:null,jsqrP:null};
+
+function loadJsQr(){
+  if(window.jsQR)return Promise.resolve(true);
+  if(QRS.jsqrP)return QRS.jsqrP;
+  const srcs=[
+    'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js',
+    'https://unpkg.com/jsqr@1.4.0/dist/jsQR.js'
+  ];
+  QRS.jsqrP=new Promise(res=>{
+    let idx=0;
+    const next=()=>{
+      if(window.jsQR)return res(true);
+      if(idx>=srcs.length){QRS.jsqrP=null;return res(false)}
+      const s=document.createElement('script');
+      s.src=srcs[idx++];
+      s.onload=()=>window.jsQR?res(true):next();
+      s.onerror=()=>{s.remove();next()};
+      document.head.appendChild(s);
+    };
+    next();
+  });
+  return QRS.jsqrP;
+}
+
+async function initQrDecoder(){
+  if(QRS.detector)return true;
+  if('BarcodeDetector' in window){
+    try{
+      const fmts=await window.BarcodeDetector.getSupportedFormats();
+      if(fmts&&fmts.includes('qr_code')){
+        QRS.detector=new window.BarcodeDetector({formats:['qr_code']});
+        return true;
+      }
+    }catch{}
+  }
+  return await loadJsQr();
+}
+
+function stopQrScanner(){
+  QRS.active=false;
+  if(QRS.raf){cancelAnimationFrame(QRS.raf);QRS.raf=0}
+  if(QRS.stream){
+    try{QRS.stream.getTracks().forEach(t=>t.stop())}catch{}
+    QRS.stream=null;
+  }
+  $('qrs-ov')?.remove();
+  document.removeEventListener('keydown',onQrsEsc);
+}
+function onQrsEsc(e){if(e.key==='Escape')stopQrScanner()}
+
+async function openQrScanner(){
+  stopQrScanner();
+  const ov=document.createElement('div');
+  ov.className='qr-ov';ov.id='qrs-ov';
+  ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');
+  ov.innerHTML=`<div class="qr-modal">
+    <div class="qr-top">
+      <b>📷 Scanner QR VaultDL</b>
+      <button class="adm-x" type="button" onclick="stopQrScanner()">✕</button>
+    </div>
+    <p class="qr-sub">Arahkan kamera ke QR Code atau pilih foto QR dari galeri.</p>
+    <div class="qrs-stage">
+      <video id="qrs-vid" playsinline muted autoplay></video>
+      <div class="qrs-frame"><div class="qrs-line"></div></div>
+      <div class="qrs-msg" id="qrs-msg"><div class="lsp" style="margin:0"></div><span>Membuka kamera…</span></div>
+    </div>
+    <label class="qrs-opt"><input type="checkbox" id="qrs-autodl" checked> ⚡ Langsung unduh otomatis setelah scan</label>
+    <div class="qr-acts">
+      <button class="eb" type="button" onclick="qrsFlipCam()">🔄 Ganti Kamera</button>
+      <button class="eb" type="button" onclick="$('qrs-file').click()" style="background:var(--gn);color:#04120B;border-color:var(--gn)">🖼 Scan dari Galeri</button>
+      <input type="file" id="qrs-file" accept="image/*" hidden onchange="scanQrFile(this)">
+    </div>
+  </div>`;
+  ov.addEventListener('mousedown',e=>{if(e.target===ov)stopQrScanner()});
+  document.addEventListener('keydown',onQrsEsc);
+  document.body.appendChild(ov);
+  QRS.active=true;
+  await startQrCamera();
+}
+
+async function startQrCamera(){
+  const msg=$('qrs-msg'),v=$('qrs-vid');
+  if(!msg||!v)return;
+  if(QRS.stream){try{QRS.stream.getTracks().forEach(t=>t.stop())}catch{}QRS.stream=null}
+  msg.style.display='flex';
+  msg.innerHTML='<div class="lsp" style="margin:0"></div><span>Menyiapkan kamera &amp; decoder…</span>';
+
+  const decOk=await initQrDecoder();
+  if(!QRS.active)return;
+  if(!decOk){
+    msg.innerHTML='<span>⚠ Gagal memuat decoder QR. Periksa koneksi internet.</span>';
+    return;
+  }
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+    msg.innerHTML='<span>⚠ Kamera hanya aktif di HTTPS. Gunakan tombol <b>Scan dari Galeri</b> di bawah.</span>';
+    return;
+  }
+  try{
+    QRS.stream=await navigator.mediaDevices.getUserMedia({
+      audio:false,
+      video:{facingMode:{ideal:QRS.facing},width:{ideal:720},height:{ideal:720}}
+    });
+    if(!QRS.active){QRS.stream.getTracks().forEach(t=>t.stop());QRS.stream=null;return}
+    v.srcObject=QRS.stream;
+    await v.play();
+    msg.style.display='none';
+    QRS.lastTick=0;
+    QRS.raf=requestAnimationFrame(qrsLoop);
+  }catch(e){
+    msg.innerHTML=`<span>⚠ Izin kamera ditolak atau kamera tidak tersedia.<br>Gunakan tombol <b>Scan dari Galeri</b> untuk baca gambar QR.</span>`;
+  }
+}
+
+function qrsFlipCam(){
+  QRS.facing=QRS.facing==='environment'?'user':'environment';
+  startQrCamera();
+}
+
+async function qrsLoop(ts){
+  if(!QRS.active)return;
+  const v=$('qrs-vid');
+  if(v&&v.readyState>=2&&ts-QRS.lastTick>180){
+    QRS.lastTick=ts;
+    try{
+      let code='';
+      if(QRS.detector){
+        const res=await QRS.detector.detect(v);
+        if(res&&res.length&&res[0].rawValue)code=res[0].rawValue;
+      }else if(window.jsQR&&v.videoWidth&&v.videoHeight){
+        if(!QRS.canvas){QRS.canvas=document.createElement('canvas');QRS.ctx=QRS.canvas.getContext('2d',{willReadFrequently:true})}
+        const scale=Math.min(1,520/Math.max(v.videoWidth,v.videoHeight));
+        const w=Math.round(v.videoWidth*scale),h=Math.round(v.videoHeight*scale);
+        QRS.canvas.width=w;QRS.canvas.height=h;
+        QRS.ctx.drawImage(v,0,0,w,h);
+        const img=QRS.ctx.getImageData(0,0,w,h);
+        const res=window.jsQR(img.data,w,h,{inversionAttempts:'dontInvert'});
+        if(res&&res.data)code=res.data;
+      }
+      if(code){
+        handleScannedQr(code);
+        return;
+      }
+    }catch{}
+  }
+  if(QRS.active)QRS.raf=requestAnimationFrame(qrsLoop);
+}
+
+async function scanQrFile(input){
+  const f=input&&input.files&&input.files[0];
+  if(!f)return;
+  const ok=await initQrDecoder();
+  if(!ok){toast('Decoder QR belum siap','error');input.value='';return}
+  const url=URL.createObjectURL(f);
+  const img=new Image();
+  img.onload=async()=>{
+    try{
+      let code='';
+      if(QRS.detector){
+        const res=await QRS.detector.detect(img);
+        if(res&&res.length&&res[0].rawValue)code=res[0].rawValue;
+      }
+      if(!code){
+        const loaded=await loadJsQr();
+        if(loaded&&window.jsQR){
+          const cv=document.createElement('canvas');
+          const sc=Math.min(1,1200/Math.max(img.width,img.height));
+          cv.width=Math.round(img.width*sc);cv.height=Math.round(img.height*sc);
+          const ctx=cv.getContext('2d',{willReadFrequently:true});
+          ctx.drawImage(img,0,0,cv.width,cv.height);
+          const d=ctx.getImageData(0,0,cv.width,cv.height);
+          const res=window.jsQR(d.data,cv.width,cv.height,{inversionAttempts:'attemptBoth'});
+          if(res&&res.data)code=res.data;
+        }
+      }
+      if(code)handleScannedQr(code);
+      else toast('QR Code tidak ditemukan pada gambar ini','warn');
+    }catch{
+      toast('Gagal membaca gambar QR','error');
+    }finally{
+      URL.revokeObjectURL(url);
+      input.value='';
+    }
+  };
+  img.onerror=()=>{URL.revokeObjectURL(url);input.value='';toast('File gambar tidak valid','error')};
+  img.src=url;
+}
+
+function handleScannedQr(raw){
+  const autoDl=!!($('qrs-autodl')&&$('qrs-autodl').checked);
+  stopQrScanner();
+  if(navigator.vibrate)try{navigator.vibrate(60)}catch{}
+
+  const txt=String(raw||'').trim();
+  if(!txt){toast('QR kosong','warn');return}
+
+  try{
+    const u=new URL(txt);
+    const embedded=extractUrl(u.searchParams.get('url')||'');
+    if(u.origin===location.origin&&embedded){
+      if(u.searchParams.get('autodl')==='1'||autoDl){
+        AUTO_DL_PENDING={q:u.searchParams.get('q')||''};
+      }
+      setMode('single');
+      $('url-input').value=cleanUrl(embedded);
+      onIn();
+      window.scrollTo({top:0,behavior:'smooth'});
+      toast('QR VaultDL terdeteksi — memproses otomatis…','success');
+      doSearch();
+      return;
+    }
+    if((u.origin===location.origin&&/^\/api\/dl/i.test(u.pathname))||/\.(mp4|webm|mkv|mov|m4a|mp3|ogg|opus|wav|jpg|jpeg|png|webp|zip)(\?|$)/i.test(u.pathname)){
+      toast('QR file langsung terdeteksi — memulai unduhan…','success');
+      triggerSave(txt,dlName(txt));
+      return;
+    }
+  }catch{}
+
+  const found=extractUrl(txt);
+  setMode('single');
+  $('url-input').value=found?cleanUrl(found):txt;
+  onIn();
+  window.scrollTo({top:0,behavior:'smooth'});
+  if(found&&autoDl){
+    AUTO_DL_PENDING={q:''};
+    toast('Link terdeteksi — mengambil & mengunduh otomatis…','success');
+  }else{
+    toast('QR berhasil dibaca','success');
+  }
+  doSearch();
 }
 
 function upgradeThumbUrl(u){
@@ -3171,7 +3457,7 @@ function multiSaveDraft(){
     if(text.trim()){
       localStorage.setItem('vdl_mdraft',JSON.stringify({text,preset,ts:Date.now()}));
       const ind=$('m-saved');
-      if(ind){ind.hidden=false;clearTimeout(mSaveTimer);mSaveTimer=setTimeout(()=>{ind.hidden=true},2200)}
+      if(ind){ind.textContent='✓ Draft tersimpan';ind.hidden=false;clearTimeout(mSaveTimer);mSaveTimer=setTimeout(()=>{ind.hidden=true},2200)}
     }else{
       localStorage.removeItem('vdl_mdraft');
     }
@@ -3191,6 +3477,7 @@ function multiLoadDraft(){
   }catch{}
 }
 
+// Builder ZIP murni di browser (metode STORE tanpa kompresi ulang → cepat & hemat RAM)
 const CRC_TBL=(()=>{
   const t=new Uint32Array(256);
   for(let i=0;i<256;i++){let c=i;for(let k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);t[i]=c>>>0}
@@ -3749,10 +4036,19 @@ async function mergeDl(i,btn){
 // ============================================================
 const TV_PROXY=((document.querySelector('meta[name="tv-proxy"]')||{}).content||'/api/hls').trim();
 const TV_SOURCES=[
+  {n:'Indonesia (FTA Verified)',u:'https://raw.githubusercontent.com/nonton2020dirumah-gif/indoiptv/main/playlist.m3u'},
   {n:'Indonesia (iptv-org)',u:'https://iptv-org.github.io/iptv/countries/id.m3u'},
   {n:'Indonesia (Free-TV)',u:'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_indonesia.m3u8'},
   {n:'Indonesia (Alternatif)',u:'https://mgi24.github.io/tvdigital/idwork.m3u'},
-  {n:'Dunia — iptv-org',u:'https://iptv-org.github.io/iptv/index.m3u'},
+  {n:'Malaysia (iptv-org)',u:'https://iptv-org.github.io/iptv/countries/my.m3u'},
+  {n:'Singapura (iptv-org)',u:'https://iptv-org.github.io/iptv/countries/sg.m3u'},
+  {n:'Global HD (Free-TV)',u:'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8'},
+  {n:'Samsung TV Plus (US)',u:'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/samsungtvplus_us.m3u'},
+  {n:'Pluto TV (US)',u:'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_us.m3u'},
+  {n:'Plex TV (US)',u:'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plex_us.m3u'},
+  {n:'Roku Channel',u:'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/roku_all.m3u'},
+  {n:'Sports (iptv-org)',u:'https://iptv-org.github.io/iptv/categories/sports.m3u'},
+  {n:'Movies (iptv-org)',u:'https://iptv-org.github.io/iptv/categories/movies.m3u'},
 ];
 const TV={
   inited:false,all:[],view:[],shown:0,favs:[],mode:{},force:{},
@@ -3969,7 +4265,6 @@ function tvMarkActive(){
   });
 }
 
-// Dual TV, Pilih Layar Aktif, Volume & Mute Independen
 function tvSelectSlot(slot){
   if(slot!==1&&slot!==2)slot=1;
   if(slot===2&&!TV.dual)slot=1;
@@ -4061,7 +4356,6 @@ function tvToggleDual(){
   }
 }
 
-// Floating Mini-Player otomatis saat scroll daftar channel
 function tvUpdateFloat(){
   if(CUR_MODE!=='tv'||TV.dual||!TV.slots[1].cur||document.pictureInPictureElement){
     if(TV.floating)tvUnfloat();
