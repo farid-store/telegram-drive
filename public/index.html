@@ -283,12 +283,12 @@ h1 em{font-style:normal;color:var(--gn)}
 }
 .qb svg{width:13px;height:13px;fill:currentColor;flex-shrink:0}
 .qb:hover{background:var(--s3);color:var(--tx);border-color:var(--b2)}
-.pref-sel{
+.pref-sel,.q-sel{
   font-size:.73rem;font-weight:600;padding:6px 11px;border-radius:var(--r2);
   border:1px solid var(--b1);background:var(--s2);color:var(--tx);
   cursor:pointer;outline:none;transition:border-color .16s ease;
 }
-.pref-sel:hover,.pref-sel:focus{border-color:rgba(52,211,153,.45)}
+.pref-sel:hover,.pref-sel:focus,.q-sel:hover,.q-sel:focus{border-color:rgba(52,211,153,.45)}
 
 /* ================= DYNAMIC RESULT ZONE ================= */
 #zone{margin-bottom:24px}
@@ -429,6 +429,8 @@ h1 em{font-style:normal;color:var(--gn)}
   display:inline-flex;align-items:center;gap:5px;transition:.16s;
 }
 .ht-btn:hover{background:var(--s3);color:var(--tx);border-color:var(--b2)}
+.ht-btn.qr{color:#A7F3D0;border-color:rgba(52,211,153,.35);background:rgba(52,211,153,.1)}
+.ht-btn.qr:hover{background:var(--gn);color:#04120B}
 .vur{
   font-family:'JetBrains Mono',monospace;font-size:.68rem;color:var(--t3);
   margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
@@ -503,6 +505,38 @@ h1 em{font-style:normal;color:var(--gn)}
 .pgb{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.04)}
 .pgb i{display:block;height:100%;width:0;background:var(--gn);transition:width .14s linear}
 .hls-tag{font-size:.58rem;font-weight:800;padding:2px 6px;border-radius:5px;background:var(--am);color:#090A0D;flex-shrink:0}
+
+/* ================= QR CODE DIRECT DOWNLOAD MODAL ================= */
+.qr-ov{
+  position:fixed;inset:0;z-index:950;background:rgba(0,0,0,.84);
+  backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;
+  padding:16px;animation:up .18s ease;
+}
+.qr-modal{
+  background:var(--s1);border:1px solid var(--b2);border-radius:24px;
+  padding:18px;width:min(100%,370px);text-align:center;box-shadow:var(--shadow);
+}
+.qr-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px}
+.qr-top b{font-size:.92rem;color:var(--tx);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qr-sub{font-size:.73rem;color:var(--t2);line-height:1.5;margin-bottom:12px}
+.qr-tabs{display:flex;gap:4px;background:#0B0E13;padding:3px;border-radius:var(--r2);border:1px solid var(--b1);margin-bottom:12px}
+.qr-tab{
+  flex:1;padding:6px 8px;border:none;border-radius:var(--r2);background:transparent;
+  color:var(--t2);font-size:.7rem;font-weight:700;cursor:pointer;transition:.16s;
+}
+.qr-tab.on{background:var(--gn);color:#04120B}
+.qr-img-wrap{
+  width:246px;height:246px;margin:0 auto 12px;padding:12px;
+  background:#FFFFFF;border-radius:18px;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 8px 24px rgba(0,0,0,.4);
+}
+.qr-img-wrap img{width:100%;height:100%;display:block;object-fit:contain}
+.qr-url{
+  font-family:'JetBrains Mono',monospace;font-size:.66rem;color:var(--t3);
+  background:#0B0E13;border:1px solid var(--b1);border-radius:10px;
+  padding:7px 10px;margin-bottom:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.qr-acts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 
 /* ================= SECTIONS: FEATURE CARDS & PLATFORMS ================= */
 .sec{margin-top:26px}
@@ -625,11 +659,19 @@ h1 em{font-style:normal;color:var(--gn)}
 .hl.grid .hi-imdb,.hl.grid .hi-genre{display:none}
 .hl.grid .hi-acts{position:absolute;top:14px;right:14px}
 
-/* ================= TV LIVE & MULTI LINK ================= */
-.tv-player{
-  position:relative;aspect-ratio:16/9;background:#000;
-  border-radius:18px;overflow:hidden;border:1px solid var(--b2);
+/* ================= TV LIVE, DUAL TV & FLOATING MINI-PLAYER ================= */
+.tv-stage-wrap{position:relative;width:100%}
+.tv-grid{display:grid;grid-template-columns:1fr;gap:10px}
+.tv-grid.dual{grid-template-columns:1fr}
+.tv-slot{
+  display:flex;flex-direction:column;border-radius:18px;overflow:hidden;
+  border:1.5px solid var(--b2);background:#000;transition:border-color .18s ease,box-shadow .18s ease;
 }
+.tv-grid.dual .tv-slot{cursor:pointer}
+.tv-grid.dual .tv-slot.active-slot{
+  border-color:var(--gn);box-shadow:0 0 0 3px rgba(52,211,153,.18);
+}
+.tv-player{position:relative;aspect-ratio:16/9;background:#000;overflow:hidden}
 .tv-player video{width:100%;height:100%;object-fit:contain;background:#000;display:block}
 .tv-ov{
   position:absolute;inset:0;display:flex;flex-direction:column;
@@ -641,14 +683,63 @@ h1 em{font-style:normal;color:var(--gn)}
 .tv-ph small{display:block;font-size:.75rem;color:var(--t2);margin-top:4px}
 .tv-err{display:flex;flex-direction:column;gap:10px;align-items:center;color:var(--am);max-width:420px}
 .tv-eb{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+
+/* Per-Screen Audio & Quality Strip (Dual TV & Audio Controls) */
+.tv-sctrl{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;
+  padding:8px 10px;background:#0D1017;border-top:1px solid var(--b1);
+}
+.tv-sleft{display:flex;align-items:center;gap:6px;min-width:0;flex:1}
+.tv-sbadge{
+  font-size:.6rem;font-weight:800;padding:3px 7px;border-radius:var(--r2);
+  background:var(--s3);color:var(--t2);white-space:nowrap;flex-shrink:0;
+}
+.tv-slot.active-slot .tv-sbadge{background:var(--gn);color:#04120B}
+.tv-sname{font-size:.74rem;font-weight:700;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tv-sright{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tv-vol{display:inline-flex;align-items:center;gap:5px;background:var(--s2);padding:3px 8px;border-radius:var(--r2);border:1px solid var(--b1)}
+.tv-mute-btn{
+  background:none;border:none;color:var(--tx);cursor:pointer;font-size:.82rem;
+  width:22px;height:22px;display:flex;align-items:center;justify-content:center;
+}
+.tv-mute-btn.muted{color:var(--rd)}
+.tv-vol-range{width:64px;accent-color:var(--gn);cursor:pointer}
+.tv-mini-btn{
+  height:28px;padding:0 9px;border-radius:var(--r2);border:1px solid var(--b1);
+  background:var(--s2);color:var(--t2);font-size:.68rem;font-weight:700;cursor:pointer;
+}
+.tv-mini-btn:hover{color:var(--tx);border-color:var(--gn)}
+
+/* Floating Mini-Player saat scroll daftar channel */
+.tv-grid.floating{
+  position:fixed;right:14px;bottom:calc(80px + env(safe-area-inset-bottom,0px));
+  width:min(280px,68vw);z-index:350;display:block;
+  border-radius:16px;box-shadow:0 16px 40px rgba(0,0,0,.78);
+  animation:up .18s ease;
+}
+.tv-grid.floating #tv-slot-2,.tv-grid.floating .tv-sctrl{display:none!important}
+.tv-grid.floating .tv-slot{border:1.5px solid var(--gn);border-radius:16px}
+.tv-float-bar{
+  display:none;align-items:center;justify-content:space-between;gap:6px;
+  padding:5px 8px;background:rgba(11,14,19,.95);border-bottom:1px solid var(--b1);
+  font-size:.68rem;font-weight:700;color:var(--tx);
+}
+.tv-grid.floating .tv-float-bar{display:flex}
+.tv-float-bar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.tv-float-bar button{
+  background:var(--s2);border:1px solid var(--b1);color:var(--tx);
+  border-radius:var(--r2);padding:2px 8px;font-size:.66rem;font-weight:700;cursor:pointer;
+}
+.tv-float-bar button:hover{background:var(--gn);color:#04120B}
+
 .tv-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0;flex-wrap:wrap}
 .tv-now{min-width:0;display:flex;flex-direction:column;gap:3px;flex:1}
 .tv-now b{font-size:1rem;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tv-st{font-size:.72rem;font-weight:700;color:var(--t2)}
 .tv-st.ok{color:var(--gn)}.tv-st.warn{color:var(--am)}.tv-st.err{color:var(--rd)}
-.tv-btns{display:flex;gap:6px;flex-wrap:wrap}
+.tv-btns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .tv-btns .qb.on{color:var(--am);border-color:rgba(251,191,36,.4)}
-.tv-btns .qb.sleep-on{color:var(--cy);border-color:rgba(56,189,248,.45);background:rgba(56,189,248,.12)}
+.tv-btns .qb.sleep-on,.tv-btns .qb.dual-on{color:var(--cy);border-color:rgba(56,189,248,.45);background:rgba(56,189,248,.14)}
 .tv-tools{display:flex;gap:7px;margin-bottom:10px;flex-wrap:wrap}
 .tv-tools input,.tv-tools select,.tv-add input{
   background:#0B0E13;border:1px solid var(--b2);border-radius:var(--r2);
@@ -700,7 +791,8 @@ h1 em{font-style:normal;color:var(--gn)}
   flex:1;min-width:150px;height:44px;background:#0B0E13;border:1px solid var(--b2);
   border-radius:var(--r2);padding:0 15px;color:var(--tx);font-size:.8rem;font-weight:600;
 }
-.m-hint{margin-top:8px;font-size:.7rem;color:var(--t3);line-height:1.55}
+.m-hint{margin-top:8px;font-size:.7rem;color:var(--t3);line-height:1.55;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.m-saved{color:var(--gn);font-weight:700}
 #m-list{margin-top:14px;display:flex;flex-direction:column;gap:10px}
 .mi{
   position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;
@@ -760,8 +852,9 @@ details.dtl summary{cursor:pointer;color:var(--tx)}
   background:rgba(15,18,24,.95);border:1px solid var(--b2);
   border-radius:22px;padding:14px;margin-bottom:16px;animation:up .22s ease;box-shadow:var(--shadow);
 }
-.player-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
-.player-title{font-size:.82rem;font-weight:700;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.player-header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.player-title{font-size:.82rem;font-weight:700;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:120px}
+.player-hacts{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .player-close{background:var(--s2);border:1px solid var(--b1);color:var(--tx);width:30px;height:30px;border-radius:50%;cursor:pointer;flex-shrink:0}
 .player-video{width:100%;max-height:360px;border-radius:14px;background:#000;display:block}
 .player-status{margin-top:8px;font-size:.72rem;color:var(--t2);text-align:center;padding:7px;border-radius:10px;background:var(--s2)}
@@ -948,6 +1041,8 @@ footer a:hover{color:var(--gn)}
   .pg2,.fg2{margin:0 -24px;padding:4px 24px 8px}
   .sr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .hl.grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tv-grid.dual{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tv-grid.floating{width:320px;bottom:92px;right:20px}
   .bottom-nav{
     bottom:14px;left:50%;right:auto;margin:0;transform:translateX(-50%);
     width:min(560px,calc(100% - 32px));max-width:none;height:64px;padding-bottom:0;
@@ -963,11 +1058,11 @@ footer a:hover{color:var(--gn)}
   body.bw-on .ad-side{display:none!important}
   body.bw-on .bottom-nav{left:calc((100% - var(--bwW))/2)}
   body.bw-on #ts{right:calc(var(--bwW) + 18px)}
+  body.bw-on .tv-grid.floating{right:calc(var(--bwW) + 20px)}
 }
 @media(min-width:1280px){:root{--wrap:880px}}
 </style>
 </head>
-
 
 <body>
 <div class="amb"></div><div class="gbg"></div>
@@ -1079,11 +1174,11 @@ footer a:hover{color:var(--gn)}
     </div>
   </div>
 
-  <!-- Multi Link Mode -->
+  <!-- Multi Link Mode (+ Auto-Save Draft & Bundel .ZIP) -->
   <div class="main-card" id="multi-card" style="display:none">
-    <textarea id="m-urls" spellcheck="false" placeholder="Tempel banyak link — satu per baris (maks 15).&#10;Link playlist (YouTube, SoundCloud, dll) otomatis diuraikan menjadi daftar video."></textarea>
+    <textarea id="m-urls" spellcheck="false" oninput="multiSaveDraft()" placeholder="Tempel banyak link — satu per baris (maks 15).&#10;Link playlist (YouTube, SoundCloud, dll) otomatis diuraikan menjadi daftar video."></textarea>
     <div class="m-row">
-      <select id="m-preset" onchange="multiRepick()" aria-label="Pilihan kualitas">
+      <select id="m-preset" onchange="multiRepick();multiSaveDraft()" aria-label="Pilihan kualitas">
         <option value="best">🎬 Video kualitas terbaik</option>
         <option value="720">🎬 Video maks. 720p</option>
         <option value="480">🎬 Video maks. 480p</option>
@@ -1093,12 +1188,16 @@ footer a:hover{color:var(--gn)}
         <div class="spsm"></div>Proses Semua
       </button>
     </div>
-    <div class="m-hint">Kualitas dipilih otomatis (video + suara) dan bisa diganti per item. Bisa ekspor daftar link .txt untuk IDM / 1DM / JDownloader.</div>
+    <div class="m-hint">
+      <span>Antrean otomatis tersimpan saat refresh. Bisa unduh sekaligus sebagai 1 file <b>.ZIP</b> atau ekspor <b>.txt</b>.</span>
+      <span class="m-saved" id="m-saved" hidden>✓ Draft tersimpan</span>
+    </div>
     <div id="m-list"></div>
     <div id="m-actions">
       <span id="m-count"></span>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="dlb" id="m-all" type="button" onclick="multiDownloadAll()" disabled><span class="dt">⬇ Download Semua</span></button>
+        <button class="qb" id="m-zip" type="button" onclick="multiDownloadZip()" hidden style="color:#A7F3D0;border-color:rgba(52,211,153,.4);background:rgba(52,211,153,.1)">📦 Unduh .ZIP</button>
         <button class="qb" id="m-exp" type="button" onclick="multiExportTxt()" hidden title="Ekspor semua link siap unduh ke file .txt">📄 Ekspor .txt</button>
         <button class="qb" id="m-retry" type="button" onclick="multiRetryFailed()" hidden style="color:var(--am);border-color:rgba(251,191,36,.35)">↻ Ulangi Gagal</button>
         <button class="qb" type="button" onclick="multiClear()">✕ Hapus</button>
@@ -1106,19 +1205,71 @@ footer a:hover{color:var(--gn)}
     </div>
   </div>
 
-  <!-- TV Live Mode -->
+  <!-- TV Live Mode (+ Dual TV, Volume/Mute Per Layar, HLS Quality, Floating & PiP) -->
   <div class="main-card" id="tv-card" style="display:none">
-    <div class="tv-player"><video id="tv-video" controls playsinline referrerpolicy="no-referrer"></video>
-      <div class="tv-ov" id="tv-ov"><div class="tv-ph">📺<small>Pilih channel di bawah</small></div></div></div>
+    <div class="tv-stage-wrap" id="tv-stage-wrap">
+      <div class="tv-grid" id="tv-grid">
+        <!-- Layar 1 -->
+        <div class="tv-slot active-slot" id="tv-slot-1" onclick="tvSelectSlot(1)">
+          <div class="tv-float-bar">
+            <span id="tv-float-title">TV Live</span>
+            <button type="button" onclick="event.stopPropagation();tvPip(1)" title="Mengambang di atas aplikasi lain (PiP)">⧉ PiP</button>
+            <button type="button" onclick="event.stopPropagation();tvUnfloat(true)" title="Kembali ke atas">↑</button>
+          </div>
+          <div class="tv-player">
+            <video id="tv-video-1" controls playsinline referrerpolicy="no-referrer"></video>
+            <div class="tv-ov" id="tv-ov-1"><div class="tv-ph">📺<small>Pilih channel di bawah</small></div></div>
+          </div>
+          <div class="tv-sctrl" onclick="event.stopPropagation()">
+            <div class="tv-sleft">
+              <span class="tv-sbadge" id="tv-badge-1">Layar 1</span>
+              <span class="tv-sname" id="tv-sname-1">Belum dipilih</span>
+            </div>
+            <div class="tv-sright">
+              <div class="tv-vol" title="Volume &amp; Mute Layar 1">
+                <button class="tv-mute-btn" id="tv-mute-1" type="button" onclick="tvToggleMute(1)" aria-label="Mute Layar 1">🔊</button>
+                <input class="tv-vol-range" id="tv-vol-1" type="range" min="0" max="1" step="0.05" value="1" oninput="tvSetVol(1,this.value)" aria-label="Volume Layar 1">
+              </div>
+              <select class="q-sel" id="tv-q-1" hidden onchange="tvSetQuality(1,this.value)" title="Resolusi Layar 1" aria-label="Resolusi Layar 1"></select>
+              <button class="tv-mini-btn" type="button" onclick="tvReload(1)" title="Muat ulang Layar 1">↻</button>
+              <button class="tv-mini-btn" id="tv-pip-1" type="button" onclick="tvPip(1)" title="Floating PiP di atas aplikasi lain">⧉ PiP</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Layar 2 (Dual TV) -->
+        <div class="tv-slot" id="tv-slot-2" hidden onclick="tvSelectSlot(2)">
+          <div class="tv-player">
+            <video id="tv-video-2" controls playsinline referrerpolicy="no-referrer"></video>
+            <div class="tv-ov" id="tv-ov-2"><div class="tv-ph">📺<small>Klik layar ini lalu pilih channel ke-2</small></div></div>
+          </div>
+          <div class="tv-sctrl" onclick="event.stopPropagation()">
+            <div class="tv-sleft">
+              <span class="tv-sbadge" id="tv-badge-2">Layar 2</span>
+              <span class="tv-sname" id="tv-sname-2">Belum dipilih</span>
+            </div>
+            <div class="tv-sright">
+              <div class="tv-vol" title="Volume &amp; Mute Layar 2">
+                <button class="tv-mute-btn muted" id="tv-mute-2" type="button" onclick="tvToggleMute(2)" aria-label="Mute Layar 2">🔇</button>
+                <input class="tv-vol-range" id="tv-vol-2" type="range" min="0" max="1" step="0.05" value="1" oninput="tvSetVol(2,this.value)" aria-label="Volume Layar 2">
+              </div>
+              <select class="q-sel" id="tv-q-2" hidden onchange="tvSetQuality(2,this.value)" title="Resolusi Layar 2" aria-label="Resolusi Layar 2"></select>
+              <button class="tv-mini-btn" type="button" onclick="tvReload(2)" title="Muat ulang Layar 2">↻</button>
+              <button class="tv-mini-btn" id="tv-pip-2" type="button" onclick="tvPip(2)" title="Floating PiP Layar 2">⧉ PiP</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="tv-bar">
       <div class="tv-now"><b id="tv-title">Belum ada channel dipilih</b><span class="tv-st" id="tv-status">—</span></div>
       <div class="tv-btns">
         <button class="qb" type="button" onclick="tvZap(-1)" title="Channel sebelumnya (Alt+←)">⏮</button>
         <button class="qb" type="button" onclick="tvZap(1)" title="Channel berikutnya (Alt+→)">⏭</button>
+        <button class="qb" id="tv-dual-btn" type="button" onclick="tvToggleDual()" title="Tonton 2 channel sekaligus (Dual TV)">⊞ Dual TV</button>
         <button class="qb" id="tv-fav" type="button" onclick="tvToggleFav()" title="Favorit">☆</button>
         <button class="qb" id="tv-sleep" type="button" onclick="tvCycleSleep()" title="Sleep Timer (mati otomatis)">💤</button>
-        <button class="qb" type="button" onclick="tvReload()" title="Muat ulang channel">↻</button>
-        <button class="qb" id="tv-pip" type="button" onclick="tvPip()" title="Picture-in-picture">⧉</button>
       </div>
     </div>
     <div class="tv-tools">
@@ -1146,7 +1297,7 @@ footer a:hover{color:var(--gn)}
         <input type="file" id="tv-imp-file" accept=".json,application/json" hidden onchange="tvImportData(this)">
       </div>
       <label><input type="checkbox" id="tv-force"> Selalu lewat server (bila banyak channel gagal diputar langsung)</label>
-      <div class="tv-note">Urutan otomatis: channel dicoba <b>langsung</b> → <b>hybrid</b> → <b>lewat server penuh</b>. Shortcut zapping: <b>Alt + ← / →</b>.</div>
+      <div class="tv-note">Gunakan tombol <b>⧉ PiP</b> agar TV mengambang di atas aplikasi lain. Saat Dual TV aktif, klik <b>Layar 1</b> atau <b>Layar 2</b> untuk memilih target channel, lalu atur volume / mute masing-masing. Shortcut zapping: <b>Alt + ← / →</b>.</div>
     </details>
   </div>
 
@@ -1180,19 +1331,19 @@ footer a:hover{color:var(--gn)}
       </div>
       <div class="fc" onclick="setMode('tv')">
         <div class="fci">
-          <span class="fc-badge" style="color:#34D399">LIVE IPTV</span>
+          <span class="fc-badge" style="color:#34D399">DUAL TV + PiP</span>
           <div class="fc-svg"><svg viewBox="0 0 24 24" fill="none"><rect x="2" y="5" width="20" height="14" rx="3" stroke="#34D399" stroke-width="1.8" fill="rgba(52,211,153,.12)"/><circle cx="8" cy="12" r="2" fill="#FFFFFF"/><path d="M13 9a4.5 4.5 0 0 1 0 6m2.5-8.5a8 8 0 0 1 0 11" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/></svg></div>
         </div>
-        <h4>Live TV Series</h4>
-        <p>Streaming ribuan channel IPTV Indonesia &amp; Dunia</p>
+        <h4>Live Dual TV</h4>
+        <p>Streaming 2 channel sekaligus, ubah resolusi &amp; PiP</p>
       </div>
       <div class="fc" onclick="setMode('multi')">
         <div class="fci">
-          <span class="fc-badge" style="color:#38BDF8">MULTI QUEUE</span>
+          <span class="fc-badge" style="color:#38BDF8">AUTO .ZIP</span>
           <div class="fc-svg"><svg viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="5" rx="2" stroke="#38BDF8" stroke-width="1.8" fill="rgba(56,189,248,.12)"/><rect x="3" y="12" width="18" height="8" rx="2" stroke="#FFFFFF" stroke-width="1.8"/><path d="M10 16h4" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"/></svg></div>
         </div>
-        <h4>Batch Playlist</h4>
-        <p>Ekstrak satu playlist penuh sekaligus dalam sekali klik</p>
+        <h4>Batch &amp; Bundel ZIP</h4>
+        <p>Ekstrak playlist &amp; bundel jadi 1 file .ZIP otomatis</p>
       </div>
       <div class="fc" onclick="pickPlatform('SoundCloud')">
         <div class="fci">
@@ -1451,6 +1602,7 @@ let busy=false;
 let searchAC=null;
 let CUR={medias:[],title:'',url:'',thumbnail:'',embed:''};
 let SR_STATE={q:'',p:'yt',items:[]};
+let AUTO_DL_PENDING=null;
 
 const isUrl=s=>{try{const u=new URL(s);return /^https?:$/.test(u.protocol)&&u.hostname.includes('.')}catch{return false}};
 const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
@@ -1476,6 +1628,8 @@ function setPrefQ(val){
       const dt=btn.querySelector('.dt');
       if(dt)dt.textContent=`⬇ Download ${prefLabel()} (${best.label})`;
     }
+    const qrb=$('ht-qr');
+    if(qrb&&best)qrb.setAttribute('onclick',`openQrModal(${best.i})`);
   }
 }
 const prefLabel=()=>({best:'Terbaik',1080:'1080p',720:'720p',audio:'Audio'}[PREF_Q]||'Terbaik');
@@ -2143,11 +2297,13 @@ async function doSearch(fresh){
   setZ(`<div class="lc">
     <div class="lsp"></div>
     <p>Mengambil format dari ${esc(p.n)}...</p>
-    <small>Mencoba beberapa server ekstraktor agar hasil optimal</small>
-    <button class="lc-cancel" type="button" onclick="cancelSearch();setZ('')">Batalkan</button>
+    <small>${AUTO_DL_PENDING?'Mode QR Auto-Download — unduhan akan langsung dimulai otomatis':'Mencoba beberapa server ekstraktor agar hasil optimal'}</small>
+    <button class="lc-cancel" type="button" onclick="AUTO_DL_PENDING=null;cancelSearch();setZ('')">Batalkan</button>
   </div>`);
-  fireDirect('search');
-  maybeInterstitial('search');
+  if(!AUTO_DL_PENDING){
+    fireDirect('search');
+    maybeInterstitial('search');
+  }
 
   const ac=new AbortController();
   searchAC=ac;
@@ -2161,25 +2317,49 @@ async function doSearch(fresh){
     try{data=JSON.parse(text)}catch{}
 
     if(!data){
+      AUTO_DL_PENDING=null;
       showErr('Endpoint /api/get tidak membalas JSON',
         `HTTP ${res.status}. Pastikan folder api/ berada di root project lalu deploy ulang.`,url);
       return;
     }
     if(res.status===429){
+      AUTO_DL_PENDING=null;
       showErr('Terlalu banyak permintaan',data.error||'Tunggu sebentar lalu coba lagi.',url);
       return;
     }
     const medias=normalizeMedias(data.medias||(data.url?[{url:data.url,dl:data.dl||'',quality:data.quality||'best',extension:data.extension||'mp4',type:data.type||'video'}]:[]));
     if(!res.ok||(!medias.length&&!data.embed)){
+      AUTO_DL_PENDING=null;
       showErr(data.error||`Gagal mengambil media (HTTP ${res.status})`,data.hint||'Pastikan video bersifat publik dan link dapat diakses.',url,data.details);
       return;
     }
     data.medias=medias;
     renderResult(data,url,p);
     saveHist(url,p,data.title||'Video');
-    toast(`${medias.length} format tersedia`+(data.cached?' · dari cache':data.provider?` · via ${data.provider}`:''),'success');
+
+    if(AUTO_DL_PENDING){
+      const cfg=AUTO_DL_PENDING;
+      AUTO_DL_PENDING=null;
+      let targetIdx=-1;
+      if(cfg.q){
+        targetIdx=medias.findIndex(m=>!!getDownloadHref(m)&&String(m.quality||'').toLowerCase()===cfg.q.toLowerCase());
+      }
+      if(targetIdx<0){
+        const best=pickBestSingle(medias);
+        targetIdx=best?best.i:0;
+      }
+      const m=medias[targetIdx];
+      const href=getDownloadHref(m);
+      if(href){
+        toast('QR Scan terdeteksi — memulai unduhan otomatis…','success');
+        triggerSave(href,dlName(href,m));
+      }
+    }else{
+      toast(`${medias.length} format tersedia`+(data.cached?' · dari cache':data.provider?` · via ${data.provider}`:''),'success');
+    }
     if(!data.thumbnail)fillMeta(url);
   }catch(err){
+    AUTO_DL_PENDING=null;
     if(err&&err.name==='AbortError'&&!searchAC)return;
     showErr(err&&err.name==='AbortError'?'Timeout — server terlalu lama merespons':'Koneksi ke server gagal',
       'Cek koneksi internet atau coba ulangi beberapa saat lagi.',url);
@@ -2316,7 +2496,7 @@ async function fillMeta(url){
 }
 
 // ============================================================
-// LABEL KUALITAS, PREFERENSI & RENDER HASIL
+// LABEL KUALITAS, PREFERENSI, QR DIRECT DOWNLOAD & RENDER HASIL
 // ============================================================
 function getQCls(v){
   const s=String(v).toLowerCase();
@@ -2418,6 +2598,7 @@ function renderResult(data,url,p){
         <button class="hero-pv-btn" type="button" onclick="previewMedia(${bestIdx})">▶ Preview</button>
       </div>`:''}
       <div class="hero-tools">
+        ${data.medias.length?`<button class="ht-btn qr" id="ht-qr" type="button" onclick="openQrModal(${bestIdx})">📱 QR Direct DL</button>`:''}
         <button class="ht-btn" id="ht-thumb" type="button" onclick="downloadThumb()"${CUR.thumbnail?'':' hidden'}>🖼 Thumbnail HD</button>
         <button class="ht-btn" type="button" onclick="copyTitle()">📋 Salin Judul</button>
         <button class="ht-btn" type="button" onclick="shareResult()">📤 Bagikan</button>
@@ -2433,6 +2614,67 @@ function renderResult(data,url,p){
     </div>`:''}
     ${embedRow}
   </div>`);
+}
+
+function qrImgApi(text){
+  return 'https://api.qrserver.com/v1/create-qr-code/?size=280x280&ecc=M&margin=6&data='+encodeURIComponent(text);
+}
+
+function openQrModal(i){
+  const m=CUR.medias[i];if(!m)return;
+  $('qr-ov')?.remove();
+  const{label}=parseQ(m.quality,m.extension);
+  const href=getDownloadHref(m);
+  const directUrl=href?(isSameOrigin(href)?location.origin+href:href):'';
+  const autoUrl=location.origin+location.pathname+'?url='+encodeURIComponent(CUR.url)+'&autodl=1'+(m.quality?'&q='+encodeURIComponent(m.quality):'');
+  const preferDirect=!!directUrl&&directUrl.length<=850;
+  let mode=preferDirect?'direct':'auto';
+
+  const ov=document.createElement('div');
+  ov.className='qr-ov';ov.id='qr-ov';
+  ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');
+  ov.innerHTML=`<div class="qr-modal">
+    <div class="qr-top">
+      <b>📱 QR Direct Download (${esc(label)})</b>
+      <button class="adm-x" type="button" id="qr-close">✕</button>
+    </div>
+    <p class="qr-sub" id="qr-sub"></p>
+    <div class="qr-tabs">
+      <button class="qr-tab" id="qr-t-direct" type="button"${directUrl?'':' disabled'}>⚡ Link File Langsung</button>
+      <button class="qr-tab" id="qr-t-auto" type="button">🔄 Auto-Grab (Ringkas)</button>
+    </div>
+    <div class="qr-img-wrap"><img id="qr-img" alt="QR Code Download" referrerpolicy="no-referrer"></div>
+    <div class="qr-url" id="qr-url"></div>
+    <div class="qr-acts">
+      <button class="eb" type="button" id="qr-copy">📋 Salin Link QR</button>
+      <button class="eb" type="button" id="qr-open" style="background:var(--gn);color:#04120B;border-color:var(--gn)">↗ Buka Link</button>
+    </div>
+  </div>`;
+
+  const close=()=>{ov.remove();document.removeEventListener('keydown',onK)};
+  const onK=e=>{if(e.key==='Escape')close()};
+  ov.addEventListener('mousedown',e=>{if(e.target===ov)close()});
+  document.addEventListener('keydown',onK);
+  document.body.appendChild(ov);
+
+  const curLink=()=>mode==='direct'&&directUrl?directUrl:autoUrl;
+  const sync=()=>{
+    const u=curLink();
+    $('qr-t-direct').classList.toggle('on',mode==='direct');
+    $('qr-t-auto').classList.toggle('on',mode==='auto');
+    $('qr-sub').textContent=mode==='direct'
+      ?'Scan dengan kamera HP — file video/audio langsung terunduh otomatis tanpa buka halaman cari.'
+      :'Scan dengan kamera HP — VaultDL terbuka dan langsung mengekstrak & mengunduh otomatis (cocok untuk link panjang / beda IP).';
+    $('qr-img').src=qrImgApi(u);
+    $('qr-url').textContent=u;
+    $('qr-url').title=u;
+  };
+  $('qr-close').onclick=close;
+  $('qr-t-direct').onclick=()=>{if(!directUrl)return;mode='direct';sync()};
+  $('qr-t-auto').onclick=()=>{mode='auto';sync()};
+  $('qr-copy').onclick=()=>copyText(curLink()).then(ok=>toast(ok?'Link QR disalin':'Gagal menyalin',ok?'success':'error'));
+  $('qr-open').onclick=()=>window.open(curLink(),'_blank','noopener,noreferrer');
+  sync();
 }
 
 function upgradeThumbUrl(u){
@@ -2518,6 +2760,9 @@ function fmtRow({m,i}){
       <button class="dlb" type="button" onclick="doDownload(${i},this)">
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1v7.5M3 6.5 6 10l3-3.5M1 11h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span class="dt">${canDirectDl?'Download':'Salin Link'}</span>
+      </button>
+      <button class="cpb" type="button" onclick="openQrModal(${i})" title="QR Direct Download ke HP">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm10 0h2v2h-2v-2zm2-2h2v2h-2v-2zm2 2h2v2h-2v-2zm-4 4h2v2h-2v-2zm2 2h2v2h-2v-2zm2-2h2v2h-2v-2z"/></svg>
       </button>
       ${canPlay?`<button class="cpb" type="button" onclick="previewMedia(${i})" title="Putar pratinjau">▶</button>`:''}
       <button class="cpb" type="button" onclick="copyMediaLink(${i})" title="Salin link download">
@@ -2766,12 +3011,49 @@ async function copyMediaLink(i){
 }
 
 // ============================================================
-// PLAYER INLINE (MP4 / AUDIO / HLS) & EMBED
+// PLAYER INLINE (+ UBAH RESOLUSI HLS & FLOATING PiP)
 // ============================================================
 let PREVIEW_HLS=null;
 function closePreviewPlayer(){
   if(PREVIEW_HLS){try{PREVIEW_HLS.destroy()}catch{}PREVIEW_HLS=null}
   $('vdl-player')?.remove();
+}
+
+function populateHlsLevels(sel,hls){
+  if(!sel||!hls||!Array.isArray(hls.levels)||hls.levels.length<2){
+    if(sel)sel.hidden=true;
+    return;
+  }
+  const seen=new Set();
+  const opts=['<option value="-1">Auto</option>'];
+  hls.levels.map((lv,idx)=>({lv,idx})).sort((a,b)=>(b.lv.height||0)-(a.lv.height||0)||(b.lv.bitrate||0)-(a.lv.bitrate||0)).forEach(({lv,idx})=>{
+    const lbl=lv.height?(lv.height+'p'):(lv.bitrate?Math.round(lv.bitrate/1000)+'k':('L'+idx));
+    if(seen.has(lbl))return;
+    seen.add(lbl);
+    opts.push(`<option value="${idx}">${esc(lbl)}</option>`);
+  });
+  sel.innerHTML=opts.join('');
+  sel.value='-1';
+  sel.hidden=false;
+}
+
+async function requestVideoPip(v){
+  if(!v)return;
+  try{
+    if(document.pictureInPictureElement===v){await document.exitPictureInPicture();return}
+    if(document.pictureInPictureElement){await document.exitPictureInPicture()}
+    if(typeof v.requestPictureInPicture==='function'&&document.pictureInPictureEnabled){
+      await v.requestPictureInPicture();
+      return;
+    }
+    if(typeof v.webkitSetPresentationMode==='function'){
+      v.webkitSetPresentationMode(v.webkitPresentationMode==='picture-in-picture'?'inline':'picture-in-picture');
+      return;
+    }
+    toast('Browser ini tidak mendukung Floating PiP di atas aplikasi lain','warn');
+  }catch{
+    toast('Putar video terlebih dahulu sebelum mengaktifkan PiP','warn');
+  }
 }
 
 async function previewMedia(i){
@@ -2789,7 +3071,11 @@ async function showPlayer(src,label,isAudio,isHls){
   const tag=isAudio?'audio':'video';
   w.innerHTML=`<div class="player-header">
       <span class="player-title">▶ ${esc(label)}</span>
-      <button class="player-close" type="button" onclick="closePreviewPlayer()">✕</button>
+      <div class="player-hacts">
+        <select class="q-sel" id="pl-q" hidden onchange="setPreviewQ(this.value)" title="Ubah resolusi"></select>
+        ${!isAudio?`<button class="tv-mini-btn" type="button" onclick="previewPip()" title="Floating PiP di atas aplikasi lain">⧉ PiP</button>`:''}
+        <button class="player-close" type="button" onclick="closePreviewPlayer()">✕</button>
+      </div>
     </div>
     <${tag} id="pl-el" class="player-video" controls autoplay playsinline preload="metadata" referrerpolicy="no-referrer" onerror="playerErr()"></${tag}>
     <div class="player-status" id="pl-status" style="display:none"></div>`;
@@ -2802,13 +3088,24 @@ async function showPlayer(src,label,isAudio,isHls){
     if(window.Hls&&window.Hls.isSupported()){
       const hls=new window.Hls({enableWorker:false});
       PREVIEW_HLS=hls;
+      hls.on(window.Hls.Events.MANIFEST_PARSED,()=>populateHlsLevels($('pl-q'),hls));
+      hls.on(window.Hls.Events.ERROR,(ev,d)=>{if(d&&d.fatal)playerErr()});
       hls.loadSource(src);
       hls.attachMedia(el);
-      hls.on(window.Hls.Events.ERROR,(ev,d)=>{if(d&&d.fatal)playerErr()});
       return;
     }
   }
   el.src=src;
+}
+
+function setPreviewQ(val){
+  if(!PREVIEW_HLS)return;
+  PREVIEW_HLS.currentLevel=+val;
+  toast(+val<0?'Resolusi Preview: Auto':'Resolusi Preview diubah','info');
+}
+
+function previewPip(){
+  requestVideoPip($('pl-el'));
 }
 
 function playerErr(){
@@ -2862,10 +3159,167 @@ function showErr(title,sub='',url='',details=[]){
 }
 
 // ============================================================
-// MULTI LINK & PLAYLIST (+ EKSPOR .TXT & RETRY FAILED)
+// MULTI LINK (+ AUTO-SAVE DRAFT, BUNDEL .ZIP OTOMATIS, .TXT, RETRY)
 // ============================================================
 const MAX_MULTI=15,MAX_TOTAL=30;
-let MQ=[],mid=0,mBusy=false;
+let MQ=[],mid=0,mBusy=false,mZipBusy=false,mSaveTimer=null;
+
+function multiSaveDraft(){
+  try{
+    const text=$('m-urls').value;
+    const preset=$('m-preset').value;
+    if(text.trim()){
+      localStorage.setItem('vdl_mdraft',JSON.stringify({text,preset,ts:Date.now()}));
+      const ind=$('m-saved');
+      if(ind){ind.hidden=false;clearTimeout(mSaveTimer);mSaveTimer=setTimeout(()=>{ind.hidden=true},2200)}
+    }else{
+      localStorage.removeItem('vdl_mdraft');
+    }
+  }catch{}
+}
+
+function multiLoadDraft(){
+  try{
+    const raw=localStorage.getItem('vdl_mdraft');
+    if(!raw)return;
+    const d=JSON.parse(raw);
+    if(d&&typeof d.text==='string'&&d.text.trim()){
+      $('m-urls').value=d.text;
+      if(d.preset&&$('m-preset').querySelector(`option[value="${d.preset}"]`))$('m-preset').value=d.preset;
+      const ind=$('m-saved');if(ind){ind.textContent='✓ Draft dipulihkan';ind.hidden=false}
+    }
+  }catch{}
+}
+
+const CRC_TBL=(()=>{
+  const t=new Uint32Array(256);
+  for(let i=0;i<256;i++){let c=i;for(let k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);t[i]=c>>>0}
+  return t;
+})();
+function crc32(bytes){
+  let c=0xFFFFFFFF;
+  for(let i=0;i<bytes.length;i++)c=CRC_TBL[(c^bytes[i])&0xFF]^(c>>>8);
+  return (c^0xFFFFFFFF)>>>0;
+}
+function buildZipBlob(files){
+  const enc=new TextEncoder();
+  const localParts=[],centralParts=[];
+  let offset=0;
+  const now=new Date();
+  const dosTime=((now.getHours()<<11)|(now.getMinutes()<<5)|(now.getSeconds()>>1))&0xFFFF;
+  const dosDate=((((Math.max(1980,now.getFullYear())-1980)<<9)|((now.getMonth()+1)<<5)|now.getDate()))&0xFFFF;
+  for(const f of files){
+    const nameBytes=enc.encode(f.name);
+    const data=f.data;
+    const crc=crc32(data);
+    const sz=data.length;
+
+    const lh=new Uint8Array(30+nameBytes.length);
+    const lv=new DataView(lh.buffer);
+    lv.setUint32(0,0x04034B50,true);
+    lv.setUint16(4,20,true);
+    lv.setUint16(6,0x0800,true);
+    lv.setUint16(8,0,true);
+    lv.setUint16(10,dosTime,true);
+    lv.setUint16(12,dosDate,true);
+    lv.setUint32(14,crc,true);
+    lv.setUint32(18,sz,true);
+    lv.setUint32(22,sz,true);
+    lv.setUint16(26,nameBytes.length,true);
+    lv.setUint16(28,0,true);
+    lh.set(nameBytes,30);
+    localParts.push(lh,data);
+
+    const ch=new Uint8Array(46+nameBytes.length);
+    const cv=new DataView(ch.buffer);
+    cv.setUint32(0,0x02014B50,true);
+    cv.setUint16(4,20,true);
+    cv.setUint16(6,20,true);
+    cv.setUint16(8,0x0800,true);
+    cv.setUint16(10,0,true);
+    cv.setUint16(12,dosTime,true);
+    cv.setUint16(14,dosDate,true);
+    cv.setUint32(16,crc,true);
+    cv.setUint32(20,sz,true);
+    cv.setUint32(24,sz,true);
+    cv.setUint16(28,nameBytes.length,true);
+    cv.setUint16(30,0,true);
+    cv.setUint16(32,0,true);
+    cv.setUint16(34,0,true);
+    cv.setUint16(36,0,true);
+    cv.setUint32(38,0,true);
+    cv.setUint32(42,offset,true);
+    ch.set(nameBytes,46);
+    centralParts.push(ch);
+
+    offset+=lh.length+sz;
+  }
+  let centralSize=0;
+  centralParts.forEach(p=>{centralSize+=p.length});
+  const eocd=new Uint8Array(22);
+  const ev=new DataView(eocd.buffer);
+  ev.setUint32(0,0x06054B50,true);
+  ev.setUint16(4,0,true);
+  ev.setUint16(6,0,true);
+  ev.setUint16(8,files.length,true);
+  ev.setUint16(10,files.length,true);
+  ev.setUint32(12,centralSize,true);
+  ev.setUint32(16,offset,true);
+  ev.setUint16(20,0,true);
+  return new Blob([...localParts,...centralParts,eocd],{type:'application/zip'});
+}
+
+async function multiDownloadZip(){
+  if(mZipBusy)return;
+  const items=MQ.filter(x=>(x.status==='ready'||x.status==='done')&&x.pick&&getDownloadHref(x.pick));
+  if(!items.length){toast('Belum ada file siap dibundel','warn');return}
+  const btn=$('m-zip');
+  mZipBusy=true;
+  const orig=btn.textContent;
+  btn.disabled=true;
+  const files=[],usedNames=new Set();
+  let totalBytes=0,failed=0;
+  const MAX_ZIP_BYTES=180*1024*1024;
+  try{
+    for(let idx=0;idx<items.length;idx++){
+      const it=items[idx];
+      const href=getDownloadHref(it.pick);
+      btn.textContent=`📦 Mengambil ${idx+1}/${items.length}…`;
+      try{
+        const r=await fetch(href,{cache:'no-store'});
+        if(!r.ok)throw new Error('HTTP '+r.status);
+        const ct=(r.headers.get('content-type')||'').toLowerCase();
+        if(ct.includes('application/json'))throw new Error('json');
+        const buf=new Uint8Array(await r.arrayBuffer());
+        if(totalBytes+buf.length>MAX_ZIP_BYTES){
+          toast('Batas memori browser 180 MB tercapai — sisa item dilewati','warn');
+          break;
+        }
+        totalBytes+=buf.length;
+        let fname=safeFileName((it.data&&it.data.title)||it.title||`file_${idx+1}`,it.pick.extension);
+        if(usedNames.has(fname.toLowerCase())){
+          const dot=fname.lastIndexOf('.');
+          fname=dot>0?`${fname.slice(0,dot)}_${idx+1}${fname.slice(dot)}`:`${fname}_${idx+1}`;
+        }
+        usedNames.add(fname.toLowerCase());
+        files.push({name:fname,data:buf});
+        it.status='done';renderItem(it);
+      }catch{failed++}
+    }
+    if(!files.length){
+      toast('Gagal mengambil file untuk ZIP (mungkin terblokir CORS). Gunakan "Download Semua" atau "Ekspor .txt".','error');
+      return;
+    }
+    btn.textContent='⚙ Membundel .ZIP…';
+    const zipBlob=buildZipBlob(files);
+    triggerSave(URL.createObjectURL(zipBlob),`VaultDL_Bundle_${files.length}files.zip`,true);
+    toast(`Bundel .ZIP siap (${files.length} file · ${fmtBytes(zipBlob.size)})`+(failed?` · ${failed} gagal`:''),failed?'warn':'success');
+  }finally{
+    mZipBusy=false;
+    btn.disabled=false;
+    btn.textContent=orig;
+  }
+}
 
 function setMode(mode){
   CUR_MODE=mode;
@@ -2880,7 +3334,8 @@ function setMode(mode){
   setBnActive(tv?'bn-tv':multi?'bn-multi':'bn-home');
   if(tv){tvInit();try{history.replaceState(null,'','#tv')}catch{}}
   else{
-    tvHalt();
+    tvUnfloat();
+    tvHaltAll();
     try{if(location.hash==='#tv')history.replaceState(null,'',location.pathname+location.search)}catch{}
   }
 }
@@ -2901,7 +3356,7 @@ function looksPlaylist(u){
 }
 
 function pickFormat(medias,preset){
-  const ok=m=>!!getDownloadHref(m)&&(m.type==='video'||m.type==='audio');
+  const ok=m=>!!getDownloadHref(m)&&(m.type==='video'||m.type==='audio'||m.type==='image');
   const withSound=medias.filter(m=>ok(m)&&m.type==='video'&&!isVideoOnly(m));
   const audios=medias.filter(m=>ok(m)&&m.type==='audio');
   if(preset==='audio')return audios[0]||withSound[0]||medias.find(ok)||null;
@@ -2971,6 +3426,7 @@ async function multiProcess(it,queue,skipPl){
 
 async function multiStart(){
   if(mBusy)return;
+  multiSaveDraft();
   let urls=parseUrls($('m-urls').value);
   if(!urls.length){toast('Tempel minimal satu link','warn');return}
   if(urls.length>MAX_MULTI){toast(`Maksimal ${MAX_MULTI} link per proses — sisanya diabaikan`,'warn');urls=urls.slice(0,MAX_MULTI)}
@@ -3023,10 +3479,10 @@ function mItemHtml(it){
   const st={wait:['Menunggu','mi-wait'],load:['Mencari format…','mi-load'],rl:['Antre (batas permintaan)…','mi-load'],ready:['Siap','mi-ok'],done:['Selesai ✓','mi-ok'],fail:[it.error||'Gagal','mi-err']}[it.status]||['',''];
   let ctrl='';
   if(it.status==='ready'||it.status==='done'){
-    const opts=(d.medias||[]).filter(m=>!!getDownloadHref(m)&&(m.type==='video'||m.type==='audio')).map(m=>{
+    const opts=(d.medias||[]).filter(m=>!!getDownloadHref(m)&&(m.type==='video'||m.type==='audio'||m.type==='image')).map(m=>{
       const{label}=parseQ(m.quality,m.extension);
       const sel=it.pick&&m.url===it.pick.url?' selected':'';
-      return `<option value="${esc(m.url)}"${sel}>${m.type==='audio'?'🎵':'🎬'} ${esc(label)} ${esc((m.extension||'').toUpperCase())}${m.size?' · '+esc(m.size):''}</option>`;
+      return `<option value="${esc(m.url)}"${sel}>${m.type==='audio'?'🎵':m.type==='image'?'🖼':'🎬'} ${esc(label)} ${esc((m.extension||'').toUpperCase())}${m.size?' · '+esc(m.size):''}</option>`;
     }).join('');
     ctrl=`<select class="mi-sel" data-act="sel">${opts}</select>
       <button class="dlb" data-act="dl" type="button"><span class="dt">Download</span></button>`;
@@ -3061,6 +3517,7 @@ function updateMultiBar(){
   const failed=MQ.filter(x=>x.status==='fail').length;
   $('m-count').textContent=`${MQ.length} link · ${ready} siap`+(failed?` · ${failed} gagal`:'');
   $('m-all').disabled=!ready;
+  const zip=$('m-zip');if(zip)zip.hidden=!ready;
   const exp=$('m-exp');if(exp)exp.hidden=!ready;
   const ret=$('m-retry');if(ret){ret.hidden=!failed;ret.textContent=`↻ Ulangi Gagal (${failed})`}
 }
@@ -3093,7 +3550,12 @@ async function multiDownloadAll(){
   }
 }
 
-function multiClear(){MQ=[];$('m-urls').value='';renderMulti()}
+function multiClear(){
+  MQ=[];$('m-urls').value='';
+  try{localStorage.removeItem('vdl_mdraft')}catch{}
+  const ind=$('m-saved');if(ind)ind.hidden=true;
+  renderMulti();
+}
 
 function multiRepick(){
   const preset=$('m-preset').value;
@@ -3283,7 +3745,7 @@ async function mergeDl(i,btn){
 }
 
 // ============================================================
-// TV LIVE (IPTV — HYBRID, ZAPPING, SLEEP TIMER, BACKUP/RESTORE)
+// TV LIVE (DUAL TV, VOLUME/MUTE PER LAYAR, HLS QUALITY, FLOATING + PiP, ZAPPING, SLEEP, BACKUP)
 // ============================================================
 const TV_PROXY=((document.querySelector('meta[name="tv-proxy"]')||{}).content||'/api/hls').trim();
 const TV_SOURCES=[
@@ -3292,9 +3754,17 @@ const TV_SOURCES=[
   {n:'Indonesia (Alternatif)',u:'https://mgi24.github.io/tvdigital/idwork.m3u'},
   {n:'Dunia — iptv-org',u:'https://iptv-org.github.io/iptv/index.m3u'},
 ];
-const TV={inited:false,all:[],view:[],shown:0,cur:null,hls:null,favs:[],mode:{},force:{},token:0,
-  tDirect:12000,tProxy:20000,page:100,loading:false,errSrc:[],ipMode:'uni',healthByMode:{uni:{},id:{}},scanning:false,
-  sleepEnd:0,sleepInt:null,sleepStep:0};
+const TV={
+  inited:false,all:[],view:[],shown:0,favs:[],mode:{},force:{},
+  tDirect:12000,tProxy:20000,page:100,loading:false,errSrc:[],
+  ipMode:'uni',healthByMode:{uni:{},id:{}},scanning:false,
+  sleepEnd:0,sleepInt:null,sleepStep:0,
+  dual:false,activeSlot:1,floating:false,
+  slots:{
+    1:{cur:null,hls:null,token:0,status:'—',kind:'',muted:false,vol:1},
+    2:{cur:null,hls:null,token:0,status:'—',kind:'',muted:true,vol:1}
+  }
+};
 
 const tvLS={
   get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}},
@@ -3306,6 +3776,9 @@ TV.healthByMode=tvLS.get('vdl_tvhealth2',{uni:{},id:{}});
 if(!TV.healthByMode.uni)TV.healthByMode.uni={};
 if(!TV.healthByMode.id)TV.healthByMode.id={};
 Object.defineProperty(TV,'health',{get(){return TV.healthByMode[TV.ipMode||'uni']}});
+
+const tvS=slot=>TV.slots[slot||TV.activeSlot||1];
+const tvVid=slot=>$('tv-video-'+(slot||TV.activeSlot||1));
 
 function tvProxyUrl(u,ref,ua,raw){
   const ipParam=(!raw&&TV.ipMode==='id')?'&ip=id':'';
@@ -3470,9 +3943,10 @@ function tvItemHtml(c,i){
   const fav=TV.favs.some(f=>f.u===c.u);
   const h=TV.health&&TV.health[c.u];
   const dot=h==='ok'?'🟢':h==='dead'?'🔴':'⚪';
+  const on=!!((TV.slots[1].cur&&TV.slots[1].cur.u===c.u)||(TV.dual&&TV.slots[2].cur&&TV.slots[2].cur.u===c.u));
   const tvSvg='<svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="3" y="5" width="18" height="14" rx="3" stroke="#34D399" stroke-width="1.8"/><path d="m10 9.5 5 2.5-5 2.5v-5z" fill="#34D399"/></svg>';
   const logo=/^https:\/\//i.test(c.l)?`<img src="${esc(c.l)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:`<span>${tvSvg}</span>`;
-  return `<div class="tvi${TV.cur&&TV.cur.u===c.u?' on':''}" data-i="${i}" role="button" tabindex="0">
+  return `<div class="tvi${on?' on':''}" data-i="${i}" role="button" tabindex="0">
     <div class="tvi-l">${logo}</div>
     <div class="tvi-i"><div class="tvi-n"><span class="tvi-dot" style="font-size:.65rem;margin-right:5px">${dot}</span>${esc(c.n)}</div><div class="tvi-g">${esc(c.g)}</div></div>
     <button class="tvi-fav${fav?' on':''}" type="button" title="Favorit" aria-label="Favorit">${fav?'★':'☆'}</button>
@@ -3490,18 +3964,138 @@ function tvMore(){
 function tvMarkActive(){
   document.querySelectorAll('#tv-list .tvi').forEach(el=>{
     const c=TV.view[+el.dataset.i];
-    el.classList.toggle('on',!!(c&&TV.cur&&c.u===TV.cur.u));
+    const on=!!(c&&((TV.slots[1].cur&&TV.slots[1].cur.u===c.u)||(TV.dual&&TV.slots[2].cur&&TV.slots[2].cur.u===c.u)));
+    el.classList.toggle('on',on);
   });
+}
+
+// Dual TV, Pilih Layar Aktif, Volume & Mute Independen
+function tvSelectSlot(slot){
+  if(slot!==1&&slot!==2)slot=1;
+  if(slot===2&&!TV.dual)slot=1;
+  TV.activeSlot=slot;
+  $('tv-slot-1')?.classList.toggle('active-slot',slot===1);
+  $('tv-slot-2')?.classList.toggle('active-slot',slot===2);
+  tvSyncHeader();
+}
+
+function tvSyncHeader(){
+  const s=tvS(TV.activeSlot);
+  const prefix=TV.dual?`[Layar ${TV.activeSlot}] `:'';
+  $('tv-title').textContent=s.cur?(prefix+s.cur.n):(prefix+'Belum ada channel dipilih');
+  const stEl=$('tv-status');
+  stEl.textContent=s.status||'—';
+  stEl.className='tv-st '+(s.kind||'');
+  tvUpdateFav();
+  const ft=$('tv-float-title');
+  if(ft)ft.textContent=TV.slots[1].cur?TV.slots[1].cur.n:'TV Live';
+}
+
+function tvSyncAudioUI(slot){
+  const v=tvVid(slot),s=tvS(slot);
+  if(!v||!s)return;
+  const muted=v.muted||v.volume===0;
+  s.muted=muted;
+  if(!v.muted&&v.volume>0)s.vol=v.volume;
+  const btn=$('tv-mute-'+slot),rng=$('tv-vol-'+slot);
+  if(btn){
+    btn.textContent=muted?'🔇':(v.volume<0.5?'🔉':'🔊');
+    btn.classList.toggle('muted',muted);
+  }
+  if(rng)rng.value=muted?0:v.volume;
+}
+
+function tvToggleMute(slot){
+  const v=tvVid(slot),s=tvS(slot);
+  if(!v||!s)return;
+  if(v.muted||v.volume===0){
+    v.muted=false;
+    v.volume=Math.max(0.2,s.vol||1);
+  }else{
+    v.muted=true;
+  }
+  tvSyncAudioUI(slot);
+}
+
+function tvSetVol(slot,val){
+  const v=tvVid(slot),s=tvS(slot);
+  if(!v||!s)return;
+  const num=Math.max(0,Math.min(1,+val));
+  v.volume=num;
+  v.muted=(num===0);
+  if(num>0)s.vol=num;
+  tvSyncAudioUI(slot);
+}
+
+function tvSetQuality(slot,val){
+  const s=tvS(slot);
+  if(!s||!s.hls)return;
+  s.hls.currentLevel=+val;
+  const sel=$('tv-q-'+slot);
+  const txt=sel&&sel.selectedOptions[0]?sel.selectedOptions[0].textContent:'Auto';
+  toast(`Layar ${slot}: Resolusi ${txt}`,'info');
+}
+
+function tvToggleDual(){
+  TV.dual=!TV.dual;
+  const grid=$('tv-grid'),s2=$('tv-slot-2'),btn=$('tv-dual-btn');
+  if(TV.dual)tvUnfloat();
+  grid.classList.toggle('dual',TV.dual);
+  s2.hidden=!TV.dual;
+  btn.classList.toggle('dual-on',TV.dual);
+  btn.textContent=TV.dual?'⊞ Dual: ON':'⊞ Dual TV';
+  if(TV.dual){
+    const v2=tvVid(2);
+    if(v2){v2.muted=true;v2.volume=TV.slots[2].vol||1;tvSyncAudioUI(2)}
+    tvSelectSlot(2);
+    toast('Dual TV aktif — pilih channel untuk Layar 2 (Layar 2 di-mute otomatis, atur volume masing-masing)','info');
+  }else{
+    tvHaltSlot(2);
+    TV.slots[2].cur=null;
+    const sn=$('tv-sname-2');if(sn)sn.textContent='Belum dipilih';
+    const q2=$('tv-q-2');if(q2)q2.hidden=true;
+    tvOverlay('<div class="tv-ph">📺<small>Klik layar ini lalu pilih channel ke-2</small></div>',2);
+    tvSelectSlot(1);
+    tvMarkActive();
+    toast('Kembali ke mode 1 layar','info');
+  }
+}
+
+// Floating Mini-Player otomatis saat scroll daftar channel
+function tvUpdateFloat(){
+  if(CUR_MODE!=='tv'||TV.dual||!TV.slots[1].cur||document.pictureInPictureElement){
+    if(TV.floating)tvUnfloat();
+    return;
+  }
+  const wrap=$('tv-stage-wrap'),grid=$('tv-grid');
+  if(!wrap||!grid)return;
+  const rect=wrap.getBoundingClientRect();
+  if(!TV.floating&&rect.bottom<68){
+    wrap.style.minHeight=wrap.offsetHeight+'px';
+    grid.classList.add('floating');
+    TV.floating=true;
+  }else if(TV.floating&&rect.bottom>=110){
+    tvUnfloat();
+  }
+}
+
+function tvUnfloat(scrollTop){
+  const wrap=$('tv-stage-wrap'),grid=$('tv-grid');
+  if(grid)grid.classList.remove('floating');
+  if(wrap)wrap.style.minHeight='';
+  TV.floating=false;
+  if(scrollTop)$('tv-card')?.scrollIntoView({behavior:'smooth',block:'start'});
 }
 
 function tvZap(dir){
   if(!TV.view.length){toast('Daftar channel kosong','warn');return}
-  let idx=TV.cur?TV.view.findIndex(c=>c.u===TV.cur.u):-1;
+  const s=tvS(TV.activeSlot);
+  let idx=s.cur?TV.view.findIndex(c=>c.u===s.cur.u):-1;
   if(idx<0)idx=dir>0?0:TV.view.length-1;
   else idx=(idx+dir+TV.view.length)%TV.view.length;
   const ch=TV.view[idx];
   if(!ch)return;
-  tvPlay(ch);
+  tvPlay(ch,TV.activeSlot);
   while(TV.shown<=idx&&TV.shown<TV.view.length)tvMore();
   const el=document.querySelector(`#tv-list .tvi[data-i="${idx}"]`);
   if(el)el.scrollIntoView({block:'nearest',behavior:'smooth'});
@@ -3530,9 +4124,10 @@ function tvCycleSleep(){
     const left=Math.ceil((TV.sleepEnd-Date.now())/60000);
     if(left<=0){
       tvClearSleep();
-      tvHalt();
-      tvOverlay('<div class="tv-ph">💤<small>Sleep timer selesai — siaran dihentikan otomatis.</small></div><button class="qb" type="button" onclick="tvReload()">▶ Lanjutkan Siaran</button>');
-      tvSetStatus('Sleep timer selesai','warn');
+      tvHaltAll();
+      tvOverlay('<div class="tv-ph">💤<small>Sleep timer selesai — siaran dihentikan otomatis.</small></div><button class="qb" type="button" onclick="tvReload(1)">▶ Lanjutkan Siaran</button>',1);
+      if(TV.dual)tvOverlay('<div class="tv-ph">💤<small>Sleep timer selesai.</small></div><button class="qb" type="button" onclick="tvReload(2)">▶ Lanjutkan</button>',2);
+      tvSetStatus('Sleep timer selesai','warn',1);
       toast('Sleep timer selesai — TV dihentikan','info');
       return;
     }
@@ -3604,28 +4199,45 @@ function tvToggleFavCh(ch){
     b.classList.toggle('on',on);b.textContent=on?'★':'☆';
   });
 }
-function tvToggleFav(){tvToggleFavCh(TV.cur)}
+function tvToggleFav(){tvToggleFavCh(tvS(TV.activeSlot).cur)}
 function tvUpdateFav(){
   const b=$('tv-fav');if(!b)return;
-  const on=!!(TV.cur&&tvIsFav(TV.cur.u));
+  const ch=tvS(TV.activeSlot).cur;
+  const on=!!(ch&&tvIsFav(ch.u));
   b.textContent=on?'★':'☆';b.classList.toggle('on',on);
 }
 
-function tvSetStatus(text,kind){const el=$('tv-status');el.textContent=text;el.className='tv-st '+(kind||'')}
-function tvOverlay(html){
-  const o=$('tv-ov');
+function tvSetStatus(text,kind,slot){
+  const sl=slot||TV.activeSlot||1;
+  const s=tvS(sl);
+  s.status=text;s.kind=kind||'';
+  if(sl===TV.activeSlot)tvSyncHeader();
+}
+function tvOverlay(html,slot){
+  const o=$('tv-ov-'+(slot||TV.activeSlot||1));
+  if(!o)return;
   if(!html){o.style.display='none';o.innerHTML='';return}
   o.style.display='flex';o.innerHTML=html;
 }
-function tvDestroyHls(){if(TV.hls){try{TV.hls.destroy()}catch{}TV.hls=null}}
-function tvResetVideo(){
-  const v=$('tv-video');
+function tvDestroyHls(slot){
+  const s=tvS(slot);
+  if(s&&s.hls){try{s.hls.destroy()}catch{}s.hls=null}
+  const qSel=$('tv-q-'+(slot||1));if(qSel)qSel.hidden=true;
+}
+function tvResetVideo(slot){
+  const v=tvVid(slot);if(!v)return;
   v.onloadeddata=v.onloadedmetadata=v.onerror=null;
   try{v.pause()}catch{}
   v.removeAttribute('src');
   try{v.load()}catch{}
 }
-function tvHalt(){TV.token++;tvClearSleep();tvDestroyHls();tvResetVideo()}
+function tvHaltSlot(slot){
+  const s=tvS(slot);if(!s)return;
+  s.token++;tvDestroyHls(slot);tvResetVideo(slot);
+}
+function tvHaltAll(){
+  tvClearSleep();tvHaltSlot(1);tvHaltSlot(2);
+}
 
 function tvOrder(ch){
   const insecure=/^http:/i.test(ch.u)&&location.protocol==='https:';
@@ -3636,24 +4248,28 @@ function tvOrder(ch){
   return['direct','hybrid','proxy'];
 }
 
-function tvTry(ch,mode,token){
+function tvTry(ch,mode,token,slot){
   return new Promise(resolve=>{
-    const v=$('tv-video');
+    const s=tvS(slot),v=tvVid(slot);
     const src=mode==='proxy'?tvProxyUrl(ch.u,ch.ref,ch.ua):mode==='hybrid'?(tvProxyUrl(ch.u,ch.ref,ch.ua)+'&seg=direct'):ch.u;
     const tmo=mode==='direct'?TV.tDirect:TV.tProxy;
     let done=false,timer=null,netRetry=0,mediaRetry=0;
     const finish=r=>{if(done)return;done=true;clearTimeout(timer);resolve(r)};
-    const fail=err=>{if(done)return;tvDestroyHls();v.onloadeddata=v.onloadedmetadata=v.onerror=null;v.removeAttribute('src');finish({ok:false,err})};
-    const stale=()=>token!==TV.token;
+    const fail=err=>{if(done)return;tvDestroyHls(slot);v.onloadeddata=v.onloadedmetadata=v.onerror=null;v.removeAttribute('src');finish({ok:false,err})};
+    const stale=()=>token!==s.token;
+
+    v.muted=!!s.muted;
+    v.volume=Math.max(0,Math.min(1,s.vol!=null?s.vol:1));
+    tvSyncAudioUI(slot);
 
     const safePlay=()=>{
       const p=v.play();
       if(p&&typeof p.catch==='function'){
         p.catch(()=>{
           if(stale())return;
-          v.muted=true;
-          v.play().then(()=>toast('Suara di-mute otomatis — klik speaker di player','info'))
-            .catch(()=>tvSetStatus('Tekan ▶ untuk memulai','warn'));
+          v.muted=true;tvSyncAudioUI(slot);
+          v.play().then(()=>toast(`Layar ${slot} di-mute otomatis — klik ikon 🔇 untuk suara`,'info'))
+            .catch(()=>tvSetStatus('Tekan ▶ untuk memulai','warn',slot));
         });
       }
     };
@@ -3682,20 +4298,24 @@ function tvTry(ch,mode,token){
       maxFragLookUpTolerance:0.5,nudgeMaxRetry:5,manifestLoadingTimeOut:12000,manifestLoadingMaxRetry:1,
       levelLoadingTimeOut:12000,levelLoadingMaxRetry:2,fragLoadingTimeOut:15000,fragLoadingMaxRetry:3,liveSyncDurationCount:3,
     });
-    TV.hls=hls;
-    hls.on(H.Events.MANIFEST_PARSED,()=>{if(!stale())safePlay()});
+    s.hls=hls;
+    hls.on(H.Events.MANIFEST_PARSED,()=>{
+      if(stale())return;
+      populateHlsLevels($('tv-q-'+slot),hls);
+      safePlay();
+    });
     hls.on(H.Events.FRAG_LOADED,()=>{if(!stale()){netRetry=0;finish({ok:true})}});
     hls.on(H.Events.ERROR,(ev,d)=>{
       if(stale()||!d||!d.fatal)return;
       if(!done){fail(d.details||d.type||'error');return}
       if(d.type===H.ErrorTypes.NETWORK_ERROR&&netRetry<3){
-        netRetry++;tvSetStatus('Koneksi terputus, mencoba lagi…','warn');
-        setTimeout(()=>{if(!stale()&&TV.hls===hls){try{hls.startLoad()}catch{}}},1500);
+        netRetry++;tvSetStatus('Koneksi terputus, mencoba lagi…','warn',slot);
+        setTimeout(()=>{if(!stale()&&s.hls===hls){try{hls.startLoad()}catch{}}},1500);
         return;
       }
       if(d.type===H.ErrorTypes.MEDIA_ERROR&&mediaRetry<2){mediaRetry++;try{hls.recoverMediaError()}catch{}return}
-      tvOverlay(tvErrHtml('Siaran terputus.'));
-      tvSetStatus('Terputus','err');
+      tvOverlay(tvErrHtml('Siaran terputus.',[],slot),slot);
+      tvSetStatus('Terputus','err',slot);
     });
     hls.loadSource(src);hls.attachMedia(v);
     timer=setTimeout(()=>fail('timeout'),tmo);
@@ -3725,17 +4345,19 @@ const TV_ERR_TXT={
   fragLoadTimeOut:'segmen video timeout',
   timeout:'tidak merespons',media:'file media gagal dibuka',native:'pemutar bawaan gagal',
 };
-function tvCopyCurUrl(){
-  if(TV.cur&&TV.cur.u)copyText(TV.cur.u).then(()=>toast('Link M3U8 disalin — tempel di VLC / IPTV Player','success'));
+function tvCopyCurUrl(slot){
+  const ch=tvS(slot).cur;
+  if(ch&&ch.u)copyText(ch.u).then(()=>toast('Link M3U8 disalin — tempel di VLC / IPTV Player','success'));
 }
-function tvErrHtml(msg,lines){
+function tvErrHtml(msg,lines,slot){
+  const sl=slot||TV.activeSlot||1;
   const det=lines&&lines.length?`<details class="dtl"><summary>Detail teknis</summary><div style="margin-top:6px;line-height:1.7;text-align:left">${lines.map(l=>'• '+esc(l)).join('<br>')}</div></details>`:'';
-  const rawUrl=TV.cur?TV.cur.u:'';
+  const rawUrl=tvS(sl).cur?tvS(sl).cur.u:'';
   return `<div class="tv-err"><div>⚠ ${esc(msg)}</div>${det}<div class="tv-eb">
-    <button class="qb" type="button" onclick="tvReload()">↻ Coba lagi</button>
-    <button class="qb" type="button" onclick="tvForceProxy()">Coba lewat server</button>
+    <button class="qb" type="button" onclick="tvReload(${sl})">↻ Coba lagi</button>
+    <button class="qb" type="button" onclick="tvForceProxy(${sl})">Coba lewat server</button>
     ${rawUrl?`<a class="qb" href="vlc://${esc(rawUrl)}" style="text-decoration:none">▶ Buka di VLC</a>`:''}
-    ${rawUrl?`<button class="qb" type="button" onclick="tvCopyCurUrl()">📋 Salin M3U8</button>`:''}
+    ${rawUrl?`<button class="qb" type="button" onclick="tvCopyCurUrl(${sl})">📋 Salin M3U8</button>`:''}
   </div></div>`;
 }
 
@@ -3763,44 +4385,50 @@ async function tvDiagnose(ch,err){
   }finally{clearTimeout(t)}
   return{msg,lines};
 }
-function tvReload(){if(TV.cur)tvPlay(TV.cur)}
-function tvForceProxy(){if(TV.cur){TV.force[TV.cur.u]=true;tvPlay(TV.cur)}}
+function tvReload(slot){const sl=slot||TV.activeSlot||1;const ch=tvS(sl).cur;if(ch)tvPlay(ch,sl)}
+function tvForceProxy(slot){const sl=slot||TV.activeSlot||1;const ch=tvS(sl).cur;if(ch){TV.force[ch.u]=true;tvPlay(ch,sl)}}
 
-async function tvPlay(ch){
-  const token=++TV.token;
-  tvDestroyHls();tvResetVideo();
-  TV.cur=ch;tvLS.set('vdl_tvlast',ch);
-  $('tv-title').textContent=ch.n;
-  tvMarkActive();tvUpdateFav();
-  tvSetStatus('Menghubungkan…','warn');
-  tvOverlay('<div class="lsp"></div><p>Menghubungkan…</p>');
+async function tvPlay(ch,slot){
+  const sl=slot||(TV.dual?TV.activeSlot:1);
+  const s=tvS(sl);
+  const token=++s.token;
+  tvDestroyHls(sl);tvResetVideo(sl);
+  s.cur=ch;
+  if(sl===1)tvLS.set('vdl_tvlast',ch);
+  const sn=$('tv-sname-'+sl);if(sn)sn.textContent=ch.n;
+  tvMarkActive();tvSyncHeader();
+  tvSetStatus('Menghubungkan…','warn',sl);
+  tvOverlay('<div class="lsp"></div><p>Menghubungkan…</p>',sl);
   await tvLoadHls();
-  if(token!==TV.token)return;
+  if(token!==s.token)return;
   const order=tvOrder(ch);let lastErr='';const tried=[];
   for(let k=0;k<order.length;k++){
     const mode=order[k];
     const modeLbl=mode==='proxy'?'Via server':mode==='hybrid'?'Via hybrid':'Langsung';
-    tvSetStatus(`Menghubungkan (${modeLbl})…`,'warn');
-    const r=await tvTry(ch,mode,token);
-    if(token!==TV.token)return;
+    tvSetStatus(`Menghubungkan (${modeLbl})…`,'warn',sl);
+    const r=await tvTry(ch,mode,token,sl);
+    if(token!==s.token)return;
     if(r.ok){
       tvRemember(ch.u,mode);tvSetHealth(ch.u,'ok');
-      tvOverlay('');tvSetStatus(modeLbl,mode==='direct'?'ok':'warn');return;
+      tvOverlay('',sl);tvSetStatus(modeLbl,mode==='direct'?'ok':'warn',sl);
+      if('mediaSession' in navigator){
+        try{navigator.mediaSession.metadata=new MediaMetadata({title:ch.n,artist:ch.g||'VaultDL Live TV'})}catch{}
+      }
+      return;
     }
     lastErr=r.err;tried.push(`${modeLbl}: ${TV_ERR_TXT[r.err]||r.err}`);
   }
   tvSetHealth(ch.u,'dead');
-  tvSetStatus('Memeriksa penyebab…','warn');
-  tvOverlay('<div class="lsp"></div><p>Memeriksa penyebab…</p>');
+  tvSetStatus('Memeriksa penyebab…','warn',sl);
+  tvOverlay('<div class="lsp"></div><p>Memeriksa penyebab…</p>',sl);
   const diag=await tvDiagnose(ch,lastErr);
-  if(token!==TV.token)return;
-  tvOverlay(tvErrHtml(diag.msg,[...tried,...diag.lines]));
-  tvSetStatus('Gagal','err');
+  if(token!==s.token)return;
+  tvOverlay(tvErrHtml(diag.msg,[...tried,...diag.lines],sl),sl);
+  tvSetStatus('Gagal','err',sl);
 }
 
-function tvPip(){
-  const v=$('tv-video');
-  try{if(document.pictureInPictureElement)document.exitPictureInPicture();else if(v.requestPictureInPicture)v.requestPictureInPicture()}catch{}
+function tvPip(slot){
+  requestVideoPip(tvVid(slot||TV.activeSlot||1));
 }
 
 function tvRenderSrcs(){
@@ -3832,7 +4460,8 @@ function tvToggleIpMode(){
   tvLS.set('vdl_tvipmode',TV.ipMode);
   tvSyncIpBtn();tvFilter();
   toast(TV.ipMode==='id'?'Mode 🇮🇩 IP Lokal aktif':'Mode 🌐 Universal aktif','info');
-  if(TV.cur)tvPlay(TV.cur);
+  if(TV.slots[1].cur)tvPlay(TV.slots[1].cur,1);
+  if(TV.dual&&TV.slots[2].cur)tvPlay(TV.slots[2].cur,2);
 }
 
 function tvSetHealth(u,st){
@@ -3909,7 +4538,13 @@ function tvInit(){
   TV.mode=tvLS.get('vdl_tvmode',{});
   $('tv-force').checked=!!tvLS.get('vdl_tvforce',false);
   $('tv-force').addEventListener('change',e=>tvLS.set('vdl_tvforce',e.target.checked));
-  if(!('pictureInPictureEnabled' in document))$('tv-pip').style.display='none';
+  [1,2].forEach(sl=>{
+    const v=tvVid(sl);
+    if(v){
+      v.addEventListener('volumechange',()=>tvSyncAudioUI(sl));
+      v.addEventListener('enterpictureinpicture',()=>tvUnfloat());
+    }
+  });
   tvSyncIpBtn();tvRenderSrcs();
   $('tv-srcs').addEventListener('click',e=>{
     const b=e.target.closest('[data-rm]');if(!b)return;
@@ -3919,18 +4554,20 @@ function tvInit(){
   $('tv-list').addEventListener('click',e=>{
     const it=e.target.closest('.tvi');if(!it)return;
     const ch=TV.view[+it.dataset.i];if(!ch)return;
-    if(e.target.closest('.tvi-fav'))tvToggleFavCh(ch);else tvPlay(ch);
+    if(e.target.closest('.tvi-fav'))tvToggleFavCh(ch);else tvPlay(ch,TV.dual?TV.activeSlot:1);
   });
   $('tv-list').addEventListener('keydown',e=>{
     if(e.key!=='Enter'&&e.key!==' ')return;
     const it=e.target.closest('.tvi');if(!it||e.target.closest('.tvi-fav'))return;
-    e.preventDefault();const ch=TV.view[+it.dataset.i];if(ch)tvPlay(ch);
+    e.preventDefault();const ch=TV.view[+it.dataset.i];if(ch)tvPlay(ch,TV.dual?TV.activeSlot:1);
   });
   const last=tvLS.get('vdl_tvlast',null);
   if(last&&last.u){
-    TV.cur=last;$('tv-title').textContent=last.n;tvUpdateFav();
-    tvOverlay(`<div class="tv-ph">📺<small>Terakhir ditonton</small></div><button class="qb" type="button" onclick="tvReload()">▶ Lanjutkan: ${esc(last.n)}</button>`);
-  }else tvOverlay('<div class="tv-ph">📺<small>Pilih channel di bawah</small></div>');
+    TV.slots[1].cur=last;
+    const sn=$('tv-sname-1');if(sn)sn.textContent=last.n;
+    tvSyncHeader();
+    tvOverlay(`<div class="tv-ph">📺<small>Terakhir ditonton</small></div><button class="qb" type="button" onclick="tvReload(1)">▶ Lanjutkan: ${esc(last.n)}</button>`,1);
+  }else tvOverlay('<div class="tv-ph">📺<small>Pilih channel di bawah</small></div>',1);
   tvBuildGroups();tvLoadSources();tvLoadHls();
 }
 
@@ -4203,6 +4840,7 @@ function bwSelClear(){bw.sel.clear();document.querySelectorAll('#bw-rl .bw-ck in
 function bwSendMulti(){
   const urls=[...bw.sel.values()];if(!urls.length)return;
   setMode('multi');$('m-urls').value=urls.join('\n');
+  multiSaveDraft();
   bwSelClear();if(innerWidth<1024)bwClose();
   window.scrollTo({top:0,behavior:'smooth'});multiStart();
 }
@@ -4236,7 +4874,7 @@ function bwPick(i){$('bw-url').value=bw.sg[i].t;$('bw-sg').hidden=true;bwGo()}
 function bwClear(){const i=$('bw-url');i.value='';i.focus();bwSug()}
 
 // ============================================================
-// PWA, GLOBAL AUTO-PASTE & INIT
+// PWA, QR AUTO-DL, GLOBAL AUTO-PASTE & INIT
 // ============================================================
 let deferredPrompt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;const b=$('pwa-btn');if(b)b.hidden=false});
@@ -4254,13 +4892,17 @@ function handleShare(){
   const raw=[p.get('url'),p.get('text'),p.get('title')].filter(Boolean).join(' ');
   const ex=extractUrl(raw);
   if(!ex)return;
+  if(p.get('autodl')==='1'){
+    AUTO_DL_PENDING={q:p.get('q')||''};
+  }
   history.replaceState(null,'',location.pathname);
   $('url-input').value=cleanUrl(ex);onIn();
-  setTimeout(()=>doSearch(),300);
+  setTimeout(()=>doSearch(),250);
 }
 
 document.addEventListener('DOMContentLoaded',()=>{
   setPrefQ(PREF_Q);
+  multiLoadDraft();
   renderHist();
   try{histView(localStorage.getItem('vdl_hv')||'list')}catch{histView('list')}
   onIn();
@@ -4270,7 +4912,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   document.addEventListener('paste',e=>{
     const el=document.activeElement;
     if(el&&(/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)||el.isContentEditable))return;
-    if(document.querySelector('.adm-ov,.ad-ov'))return;
+    if(document.querySelector('.adm-ov,.ad-ov,.qr-ov'))return;
     const raw=(e.clipboardData||window.clipboardData)?.getData('text')?.trim();
     if(!raw)return;
     const urls=parseUrls(raw);
@@ -4286,6 +4928,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(CUR_MODE==='multi'){
       const ta=$('m-urls');
       ta.value=(ta.value.trim()?ta.value.trim()+'\n':'')+(urls.length?urls.join('\n'):single);
+      multiSaveDraft();
       toast(`${urls.length||1} link ditambahkan ke antrean Multi`,'success');
       return;
     }
@@ -4330,7 +4973,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
   });
 
-  window.addEventListener('resize',debounce(renderAds,200));
+  window.addEventListener('scroll',tvUpdateFloat,{passive:true});
+  window.addEventListener('resize',debounce(()=>{renderAds();tvUpdateFloat()},200));
   window.addEventListener('focus',()=>setTimeout(bwClip,250));
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(bwClip,250)});
   loadAds(false);
