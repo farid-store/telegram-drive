@@ -1,13 +1,30 @@
-// editor-core.mjs — inti editor video VaultDL: model timeline, animasi teks (masuk/keluar + 9 posisi),
-// chart mapping + auto-motion masuk/keluar (tarik kursor, fade in/out, delete/hapus balik) + bubble/awan,
-// render/ekspor offline (video, foto di track video, solid beat), auto-reframe (Split-Screen & Podcast),
-// ekstraksi audio 30–60 menit, gelombang suara, dan penyiapan audio transkripsi.
+// editor-core.mjs — Inti editor video VaultDL:
+// - Model timeline, kecepatan video 0.1x s/d 100x (slow-mo hingga ultra timelapse trade recap)
+// - Manajemen lapisan (Layer / Z-Index) universal: video layer (PIP), gambar, chart mapping, teks
+// - Chart mapping lengkap: Rectangle, Trendline, HLine, Arrow, Circle, Fibo, Callout, + Entry BUY (Long) & SELL (Short) dengan adjust SL/TP & R:R otomatis
+// - Render/ekspor offline, auto-reframe (Split-Screen & Podcast), ekstraksi audio 30–60 menit, waveform
+// Catatan arsitektur: Semua preset efek, filter warna, transisi, dan animasi teks berada di ./preset.mjs
 import {
   Input, Output, BlobSource, ALL_FORMATS, Mp4OutputFormat, WebMOutputFormat, BufferTarget,
   CanvasSink, AudioBufferSink, CanvasSource, AudioBufferSource,
   getFirstEncodableVideoCodec, getFirstEncodableAudioCodec,
   QUALITY_LOW, QUALITY_MEDIUM, QUALITY_HIGH, QUALITY_VERY_HIGH,
 } from './mediabunny.min.mjs';
+
+import {
+  clamp,
+  easeInOutCubic,
+  easeOutCubic,
+  easeOutBack,
+  computeBoxAnim,
+  measurePresetText,
+  renderAnimatedText,
+  getVideoMotionTransform,
+  applyVideoColorPre,
+  clearVideoFilter,
+  applyVideoFxPost,
+  drawClipTransition,
+} from './preset.mjs';
 
 export const FONTS = {
   sans: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
@@ -16,6 +33,11 @@ export const FONTS = {
   impact: 'Impact, Haettenschweiler, "Arial Narrow Bold", sans-serif',
 };
 export const QUALITY = { low: QUALITY_LOW, medium: QUALITY_MEDIUM, high: QUALITY_HIGH, veryhigh: QUALITY_VERY_HIGH };
+export const MIN_SPEED = 0.1;
+export const MAX_SPEED = 100;
+export const MAX_AUDIO_SPEED = 4;
+export const MIN_AUDIO_SPEED = 0.25;
+
 const SR = 48000;
 const makeCanvas = (w, h) => typeof OffscreenCanvas !== 'undefined'
   ? new OffscreenCanvas(w, h)
@@ -67,27 +89,119 @@ export const SPLIT_PRESETS = {
   },
 };
 
-/* ---------------- model ---------------- */
-export const srcLen = c => Math.max(0, c.out - c.in);
-export const clipLen = c => srcLen(c) / (c.speed || 1);
+/* ---------------- model timeline & kecepatan 0.1x – 100x ---------------- */
+export const clampSpeed = s => clamp(Number(s) || 1, MIN_SPEED, MAX_SPEED);
+export const shouldUseFrameStepPreview = s => {
+  const sp = clampSpeed(s);
+  return sp > 8 || sp < 0.25;
+};
+export const srcLen = c => Math.max(0, (c.out || 0) - (c.in || 0));
+export const clipLen = c => srcLen(c) / clampSpeed(c.speed || 1);
+
 export function videoLayout(p) {
   let t = 0;
-  return p.v.map(clip => { const s = t; t += clipLen(clip); return { clip, start: s, end: t }; });
+  return (p.v || []).map(clip => {
+    const s = t;
+    t += clipLen(clip);
+    return { clip, start: s, end: t };
+  });
 }
-export function audioEnd(p) { return p.a.reduce((m, c) => Math.max(m, c.start + clipLen(c)), 0); }
+
+export function audioEnd(p) {
+  return (p.a || []).reduce((m, c) => Math.max(m, (c.start || 0) + clipLen(c)), 0);
+}
+
 export function projectDuration(p) {
-  const v = p.v.reduce((s, c) => s + clipLen(c), 0);
-  if (v > 0) return v;
+  const v = (p.v || []).reduce((s, c) => s + clipLen(c), 0);
+  const vl = (p.vl || []).reduce((m, c) => Math.max(m, (c.start || 0) + clipLen(c)), 0);
   const a = audioEnd(p);
-  if (a > 0) return a;
+  const oMax = (p.o || []).reduce((m, x) => Math.max(m, x.end || 0), 0);
   const dMax = (p.d || []).reduce((m, x) => Math.max(m, x.end || 0), 0);
   const tMax = (p.t || []).reduce((m, x) => Math.max(m, x.end || 0), 0);
-  return Math.max(dMax, tMax);
+  if (v > 0) return Math.max(v, vl);
+  return Math.max(vl, a, oMax, dMax, tMax);
+}
+
+/* ---------------- MANAJEMEN LAPISAN (LAYER / Z-INDEX) ---------------- */
+// Mendukung pengurutan bebas lintas layer:
+// - 'vl' : Video Overlay / PIP Layer (p.vl)
+// - 'o'  : Gambar / Sticker Overlay (p.o)
+// - 'd'  : Chart Mapping / Drawing (p.d)
+// - 't'  : Teks (p.t)
+// Semakin besar nilai z, semakin di depan (di atas) posisinya.
+
+const DEFAULT_Z_BASE = { vl: 100, o: 200, d: 300, t: 400 };
+
+export function getAllLayers(p) {
+  const list = [];
+  const pushArr = (arr, kind) => {
+    (arr || []).forEach((item, idx) => {
+      const z = typeof item.z === 'number' && Number.isFinite(item.z)
+        ? item.z
+        : DEFAULT_Z_BASE[kind] + idx;
+      list.push({ kind, item, z, key: `${kind}:${item.id ?? idx}` });
+    });
+  };
+  pushArr(p.vl, 'vl');
+  pushArr(p.o, 'o');
+  pushArr(p.d, 'd');
+  pushArr(p.t, 't');
+  list.sort((a, b) => a.z - b.z);
+  return list;
+}
+
+export function normalizeLayerZ(p) {
+  const all = getAllLayers(p);
+  all.forEach((entry, i) => { entry.item.z = (i + 1) * 10; });
+  return all;
+}
+
+/**
+ * Pindahkan urutan lapisan lewat tombol cepat ('top' | 'up' | 'down' | 'bottom')
+ * atau langsung ke indeks target (number, 0 = paling bawah, length-1 = paling atas).
+ */
+export function moveLayer(p, kind, id, action) {
+  const all = normalizeLayerZ(p);
+  const idx = all.findIndex(e => e.kind === kind && String(e.item.id) === String(id));
+  if (idx < 0) return all;
+  const [moved] = all.splice(idx, 1);
+  let target = idx;
+  if (action === 'top') target = all.length;
+  else if (action === 'bottom') target = 0;
+  else if (action === 'up') target = Math.min(all.length, idx + 1);
+  else if (action === 'down') target = Math.max(0, idx - 1);
+  else if (typeof action === 'number') target = clamp(Math.round(action), 0, all.length);
+  all.splice(target, 0, moved);
+  all.forEach((entry, i) => { entry.item.z = (i + 1) * 10; });
+  return all;
+}
+
+/**
+ * Terapkan urutan baru hasil drag-and-drop dari timeline.
+ * @param {object} p - project
+ * @param {string[]} orderedKeys - array key `${kind}:${id}` dari BAWAH ke ATAS (atau set topFirst=true bila dari ATAS ke BAWAH)
+ * @param {boolean} topFirst - true jika urutan UI timeline menampilkan layer paling atas di baris pertama
+ */
+export function reorderLayers(p, orderedKeys, topFirst = true) {
+  const all = getAllLayers(p);
+  const map = new Map(all.map(e => [e.key, e]));
+  const keys = topFirst ? [...orderedKeys].reverse() : [...orderedKeys];
+  const next = [];
+  const used = new Set();
+  for (const k of keys) {
+    if (map.has(k) && !used.has(k)) {
+      next.push(map.get(k));
+      used.add(k);
+    }
+  }
+  for (const e of all) {
+    if (!used.has(e.key)) next.push(e);
+  }
+  next.forEach((entry, i) => { entry.item.z = (i + 1) * 10; });
+  return next;
 }
 
 /* ---------------- bingkai video: normal / split-screen / podcast tracking ---------------- */
-const clampVal = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-
 export function placeFrame(sw, sh, W, H, fit, zoom = 1, ox = 0, oy = 0) {
   let k = fit === 'fill' ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh);
   k *= zoom || 1;
@@ -97,10 +211,10 @@ export function placeFrame(sw, sh, W, H, fit, zoom = 1, ox = 0, oy = 0) {
 
 export function drawCropCover(ctx, src, imgW, imgH, crop, dx, dy, dw, dh) {
   if (!crop || dw <= 0 || dh <= 0) return;
-  const cx = clampVal(crop.x ?? 0, 0, 0.98);
-  const cy = clampVal(crop.y ?? 0, 0, 0.98);
-  const cw = clampVal(crop.w ?? 1, 0.02, 1 - cx);
-  const ch = clampVal(crop.h ?? 1, 0.02, 1 - cy);
+  const cx = clamp(crop.x ?? 0, 0, 0.98);
+  const cy = clamp(crop.y ?? 0, 0, 0.98);
+  const cw = clamp(crop.w ?? 1, 0.02, 1 - cx);
+  const ch = clamp(crop.h ?? 1, 0.02, 1 - cy);
 
   const sx = cx * imgW, sy = cy * imgH;
   const sw = Math.max(2, cw * imgW), sh = Math.max(2, ch * imgH);
@@ -141,7 +255,7 @@ export function samplePodcastTrack(track, srcTime, smooth = false) {
   const win = Math.min(0.35, dt);
   const rem = b.t - srcTime;
   if (rem > win) return a;
-  const u = clampVal(1 - rem / win, 0, 1);
+  const u = clamp(1 - rem / win, 0, 1);
   const e = u * u * (3 - 2 * u);
   return {
     ox: (a.ox || 0) + ((b.ox || 0) - (a.ox || 0)) * e,
@@ -161,12 +275,16 @@ function blurBackdrop(ctx, src, sw, sh, W, H) {
   ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(0, 0, W, H); ctx.restore();
 }
 
-export function drawVideoFrame(ctx, src, sw, sh, W, H, clip, fit, srcTime = 0) {
+export function drawVideoFrame(ctx, src, sw, sh, W, H, clip, fit, srcTime = 0, localTime = 0, clipDuration = 1) {
   if (!sw || !sh) return;
+
+  const motion = getVideoMotionTransform(clip, localTime, clipDuration);
+  ctx.save();
+  applyVideoColorPre(ctx, clip);
 
   if (clip && clip.layout === 'split' && clip.split) {
     const sp = clip.split;
-    const ratio = clampVal(sp.topRatio ?? 0.38, 0.2, 0.7);
+    const ratio = clamp(sp.topRatio ?? 0.38, 0.2, 0.7);
     const topH = Math.round(H * ratio);
     const botH = H - topH;
     const topCrop = sp.swap ? sp.game : sp.cam;
@@ -180,109 +298,83 @@ export function drawVideoFrame(ctx, src, sw, sh, W, H, clip, fit, srcTime = 0) {
       ctx.fillStyle = typeof sp.divider === 'string' ? sp.divider : '#09090b';
       ctx.fillRect(0, topH - Math.floor(dh / 2), W, dh);
     }
-    return;
-  }
-
-  if (clip && clip.layout === 'podcast') {
+  } else if (clip && clip.layout === 'podcast') {
     const kf = samplePodcastTrack(clip.track, srcTime, !!clip.trackSmooth);
-    const zoom = Math.max(1, (kf.zoom || 1) * (clip.zoom || 1));
+    const zoom = Math.max(1, (kf.zoom || 1) * (clip.zoom || 1) * motion.zoomMul);
     const baseK = Math.max(W / sw, H / sh) * zoom;
     const dw = sw * baseK, dh = sh * baseK;
     const maxOx = Math.max(0, (dw - W) / (2 * W));
     const maxOy = Math.max(0, (dh - H) / (2 * H));
-    const ox = clampVal((kf.ox || 0) + (clip.ox || 0), -maxOx, maxOx);
-    const oy = clampVal((kf.oy || 0) + (clip.oy || 0), -maxOy, maxOy);
+    const ox = clamp((kf.ox || 0) + (clip.ox || 0) + motion.oxAdd, -maxOx, maxOx);
+    const oy = clamp((kf.oy || 0) + (clip.oy || 0) + motion.oyAdd, -maxOy, maxOy);
     const p = placeFrame(sw, sh, W, H, 'fill', zoom, ox, oy);
     ctx.drawImage(src, p.x, p.y, p.w, p.h);
-    return;
+  } else {
+    if (fit === 'blur') blurBackdrop(ctx, src, sw, sh, W, H);
+    const zoom = ((clip && clip.zoom) || 1) * motion.zoomMul;
+    const ox = ((clip && clip.ox) || 0) + motion.oxAdd;
+    const oy = ((clip && clip.oy) || 0) + motion.oyAdd;
+    const p = placeFrame(sw, sh, W, H, fit === 'fill' ? 'fill' : 'fit', zoom, ox, oy);
+    ctx.drawImage(src, p.x, p.y, p.w, p.h);
   }
 
-  if (fit === 'blur') blurBackdrop(ctx, src, sw, sh, W, H);
-  const p = placeFrame(sw, sh, W, H, fit === 'fill' ? 'fill' : 'fit', clip && clip.zoom, clip && clip.ox, clip && clip.oy);
-  ctx.drawImage(src, p.x, p.y, p.w, p.h);
-}
-
-/* ---------------- overlay gambar ---------------- */
-export function drawOverlay(ctx, img, iw, ih, ov, W, H) {
-  const w = Math.max(2, ov.w * W), h = w * ih / iw;
-  ctx.save(); ctx.globalAlpha = ov.op ?? 1;
-  ctx.drawImage(img, ov.x * W - w / 2, ov.y * H - h / 2, w, h);
+  clearVideoFilter(ctx);
   ctx.restore();
-  return { x: ov.x * W - w / 2, y: ov.y * H - h / 2, w, h };
+  applyVideoFxPost(ctx, clip, localTime, clipDuration, W, H);
 }
 
-/* ---------------- HELPER ANIMASI UMUM (MASUK & KELUAR) ---------------- */
-const easeInOutCubic = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-const easeOutCubic = x => 1 - Math.pow(1 - x, 3);
-const easeOutBack = x => {
-  const c1 = 1.70158, c3 = c1 + 1;
-  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
-};
-
-function computeBoxAnim(fullText, curTime, start, end, animIn, animOut, animDur, W, H) {
-  let alpha = 1, scale = 1, dx = 0, dy = 0, dispText = String(fullText || '');
-  if (curTime == null || start == null || end == null) {
-    return { alpha, scale, dx, dy, dispText };
-  }
-  const total = Math.max(0.05, end - start);
-  const d = clampVal(animDur ?? 0.35, 0.08, Math.max(0.08, total / 2));
-  const elIn = curTime - start;
-  const elOut = end - curTime;
-  const aIn = animIn || 'none';
-  const aOut = animOut || 'none';
-
-  if (elIn < 0) return { alpha: 0, scale: 0.01, dx: 0, dy: 0, dispText: '' };
-
-  if (aIn !== 'none' && elIn < d) {
-    const u = clampVal(elIn / d, 0, 1);
-    const e = easeOutCubic(u);
-    if (aIn === 'fade') {
-      alpha *= e;
-    } else if (aIn === 'pop') {
-      alpha *= clampVal(u * 2.5, 0, 1);
-      scale *= Math.max(0.01, easeOutBack(u));
-    } else if (aIn === 'slide-up') {
-      alpha *= e; dy += (1 - e) * H * 0.06;
-    } else if (aIn === 'slide-down') {
-      alpha *= e; dy -= (1 - e) * H * 0.06;
-    } else if (aIn === 'slide-left') {
-      alpha *= e; dx += (1 - e) * W * 0.08;
-    } else if (aIn === 'slide-right') {
-      alpha *= e; dx -= (1 - e) * W * 0.08;
-    } else if (aIn === 'type') {
-      const k = Math.max(1, Math.ceil(dispText.length * u));
-      dispText = dispText.slice(0, k);
-    }
-  }
-
-  if (aOut !== 'none' && elOut < d) {
-    const u = clampVal(elOut / d, 0, 1); // 1 -> 0
-    const e = easeInOutCubic(u);
-    if (aOut === 'fade') {
-      alpha *= e;
-    } else if (aOut === 'pop') {
-      alpha *= clampVal(u * 2.2, 0, 1);
-      scale *= Math.max(0.01, e);
-    } else if (aOut === 'slide-up') {
-      alpha *= e; dy -= (1 - e) * H * 0.06;
-    } else if (aOut === 'slide-down') {
-      alpha *= e; dy += (1 - e) * H * 0.06;
-    } else if (aOut === 'slide-left') {
-      alpha *= e; dx -= (1 - e) * W * 0.08;
-    } else if (aOut === 'slide-right') {
-      alpha *= e; dx += (1 - e) * W * 0.08;
-    } else if (aOut === 'delete') {
-      const k = Math.max(0, Math.floor(dispText.length * u));
-      dispText = dispText.slice(0, k);
-      if (u < 0.25) alpha *= u / 0.25;
-      if (!dispText && u < 0.15) alpha = 0;
-    }
-  }
-
-  return { alpha: clampVal(alpha, 0, 1), scale, dx, dy, dispText };
+/* ---------------- overlay gambar & video layer (PIP / multi-layer) ---------------- */
+export function drawOverlay(ctx, img, iw, ih, ov, W, H) {
+  const w = Math.max(2, (ov.w ?? 0.35) * W);
+  const h = w * ih / Math.max(1, iw);
+  const x = (ov.x ?? 0.5) * W - w / 2;
+  const y = (ov.y ?? 0.5) * H - h / 2;
+  ctx.save();
+  ctx.globalAlpha = ov.op ?? 1;
+  ctx.drawImage(img, x, y, w, h);
+  ctx.restore();
+  return { x, y, w, h };
 }
 
-/* ---------------- CHART MAPPING + AUTO-MOTION MASUK/KELUAR + KURSOR + BUBBLE / AWAN ---------------- */
+export function drawVideoLayer(ctx, src, sw, sh, lv, W, H, localTime = 0, dur = 1) {
+  if (!sw || !sh) return null;
+  const w = Math.max(2, (lv.w ?? 0.45) * W);
+  const h = lv.h ? Math.max(2, lv.h * H) : (w * sh / Math.max(1, sw));
+  const x = (lv.x ?? 0.5) * W - w / 2;
+  const y = (lv.y ?? 0.5) * H - h / 2;
+  const r = Math.max(0, (lv.radius ?? 0) * Math.min(w, h));
+
+  ctx.save();
+  ctx.globalAlpha = lv.op ?? 1;
+  if (r > 0) {
+    roundRectPath(ctx, x, y, w, h, r);
+    ctx.clip();
+  }
+  applyVideoColorPre(ctx, lv);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, x, y, w, h);
+  clearVideoFilter(ctx);
+  if (lv.borderColor) {
+    ctx.lineWidth = Math.max(1.5, lv.borderWidth || 2);
+    ctx.strokeStyle = lv.borderColor;
+    if (r > 0) { roundRectPath(ctx, x, y, w, h, r); ctx.stroke(); }
+    else ctx.strokeRect(x, y, w, h);
+  }
+  ctx.restore();
+  if (lv.fxPreset && lv.fxPreset !== 'none') {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    ctx.translate(x, y);
+    applyVideoFxPost(ctx, lv, localTime, dur, w, h);
+    ctx.restore();
+  }
+  return { x, y, w, h };
+}
+
+/* ---------------- CHART MAPPING (+ ENTRY BUY/LONG & SELL/SHORT + ADJUST SL/TP) ---------------- */
 function hexToRgba(hex, alpha = 1) {
   const s = String(hex || '#c5a46d').replace('#', '').trim();
   let r = 197, g = 164, b = 109;
@@ -292,7 +384,7 @@ function hexToRgba(hex, alpha = 1) {
     r = parseInt(s.slice(0, 2), 16); g = parseInt(s.slice(2, 4), 16); b = parseInt(s.slice(4, 6), 16);
   }
   if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return `rgba(197,164,109,${alpha})`;
-  return `rgba(${r},${g},${b},${clampVal(alpha, 0, 1)})`;
+  return `rgba(${r},${g},${b},${clamp(alpha, 0, 1)})`;
 }
 
 function roundRectPath(ctx, x, y, w, h, r) {
@@ -331,7 +423,7 @@ function drawMotionCursor(ctx, x, y, type, sc, alpha, dragging = true, accent = 
   if (!type || type === 'none' || alpha <= 0.01) return;
   const ringCol = erasing ? '#f43f5e' : accent;
   ctx.save();
-  ctx.globalAlpha = clampVal(alpha, 0, 1);
+  ctx.globalAlpha = clamp(alpha, 0, 1);
 
   if (dragging) {
     ctx.beginPath();
@@ -592,7 +684,6 @@ const FIBO_COLORS = {
   1.618: '#ec4899',
 };
 
-// Hitung koordinat label (9 posisi: tl, tc, tr, ml, mc, mr, bl, bc, br) relatif terhadap objek gambar
 function computeLabelPos(pos, kind, x1, y1, cx, cy, sc) {
   const p = pos || (kind === 'hline' ? 'tr' : kind === 'rect' ? 'tl' : kind === 'fibo' ? 'mr' : 'tc');
   const minX = Math.min(x1, cx), maxX = Math.max(x1, cx), midX = (x1 + cx) / 2;
@@ -613,81 +704,130 @@ function computeLabelPos(pos, kind, x1, y1, cx, cy, sc) {
   return { lx, ly, align };
 }
 
+/**
+ * Helper pembuat objek mapping posisi Buy (Long) atau Sell (Short) siap pakai.
+ */
+export function createPositionMapping(side = 'long', start = 0, end = 4) {
+  const isLong = side !== 'short';
+  return {
+    id: 'pos_' + Date.now() + '_' + Math.floor(Math.random() * 999),
+    kind: isLong ? 'long' : 'short',
+    start,
+    end,
+    x1: 0.24,
+    x2: 0.76,
+    yEntry: 0.52,
+    yTp: isLong ? 0.26 : 0.78,
+    ySl: isLong ? 0.66 : 0.38,
+    tpColor: '#10b981',
+    slColor: '#f43f5e',
+    entryColor: '#f8fafc',
+    color: isLong ? '#10b981' : '#f43f5e',
+    fillAlpha: 0.22,
+    lineWidth: 2,
+    showRR: true,
+    label: isLong ? 'BUY' : 'SELL',
+    entryPrice: '',
+    tpPrice: '',
+    slPrice: '',
+    inMotion: 'draw',
+    outMotion: 'fade',
+    motionDur: 0.75,
+    outDur: 0.4,
+    cursor: 'finger',
+  };
+}
+
 export function drawMapping(ctx, d, t, W, H, selected = false) {
   const sc = Math.max(0.75, Math.min(W, H) / 480);
   const kind = d.kind || 'rect';
-  const x1 = (d.x1 ?? 0.2) * W, y1 = (d.y1 ?? 0.3) * H;
-  const x2 = (d.x2 ?? 0.75) * W, y2 = (kind === 'hline' ? (d.y1 ?? 0.3) : (d.y2 ?? 0.65)) * H;
+  const isPos = kind === 'long' || kind === 'short';
+
+  const x1 = (d.x1 ?? 0.2) * W;
+  const x2 = (d.x2 ?? 0.75) * W;
+  const y1 = (d.y1 ?? 0.3) * H;
+  const y2 = (kind === 'hline' ? (d.y1 ?? 0.3) : (d.y2 ?? 0.65)) * H;
+
+  // Koordinat khusus posisi BUY (long) / SELL (short)
+  const yEntryN = d.yEntry ?? d.y1 ?? 0.52;
+  const yTpN = d.yTp ?? (kind === 'long' ? clamp(yEntryN - 0.22, 0.06, 0.94) : clamp(yEntryN + 0.22, 0.06, 0.94));
+  const ySlN = d.ySl ?? (kind === 'long' ? clamp(yEntryN + 0.12, 0.06, 0.94) : clamp(yEntryN - 0.12, 0.06, 0.94));
+  const yEntry = yEntryN * H;
+  const yTp = yTpN * H;
+  const ySl = ySlN * H;
 
   const totalDur = Math.max(0.1, (d.end || 0) - (d.start || 0));
   const inMotion = d.inMotion || (d.motion === false ? 'none' : 'draw');
   const outMotion = d.outMotion != null ? d.outMotion : (d.motion === false ? 'none' : 'fade');
-  const inDur = clampVal(d.motionDur ?? 0.85, 0.1, Math.max(0.1, totalDur * 0.75));
-  const outDur = clampVal(d.outDur ?? 0.45, 0.1, Math.max(0.1, totalDur * 0.5));
+  const inDur = clamp(d.motionDur ?? 0.85, 0.1, Math.max(0.1, totalDur * 0.75));
+  const outDur = clamp(d.outDur ?? 0.45, 0.1, Math.max(0.1, totalDur * 0.5));
   const elIn = t - (d.start || 0);
   const elOut = (d.end || 0) - t;
 
   let p = 1, shapeAlpha = 1, shapeScale = 1;
   let curAlpha = 0, isErasing = false;
 
-  // 1. Motion Masuk objek gambar
   if (inMotion === 'draw') {
     const rawIn = elIn / inDur;
-    p = easeInOutCubic(clampVal(rawIn, 0, 1));
+    p = easeInOutCubic(clamp(rawIn, 0, 1));
     if (rawIn >= -0.02 && rawIn <= 1.24) {
-      if (rawIn < 0.08) curAlpha = clampVal(rawIn / 0.08, 0, 1);
+      if (rawIn < 0.08) curAlpha = clamp(rawIn / 0.08, 0, 1);
       else if (rawIn <= 0.96) curAlpha = 1;
-      else curAlpha = clampVal(1 - (rawIn - 0.96) / 0.28, 0, 1);
+      else curAlpha = clamp(1 - (rawIn - 0.96) / 0.28, 0, 1);
     }
   } else if (inMotion === 'fade') {
-    if (elIn < inDur) shapeAlpha *= easeOutCubic(clampVal(elIn / inDur, 0, 1));
+    if (elIn < inDur) shapeAlpha *= easeOutCubic(clamp(elIn / inDur, 0, 1));
   } else if (inMotion === 'pop') {
     if (elIn < inDur) {
-      const u = clampVal(elIn / inDur, 0, 1);
-      shapeAlpha *= clampVal(u * 2.5, 0, 1);
+      const u = clamp(elIn / inDur, 0, 1);
+      shapeAlpha *= clamp(u * 2.5, 0, 1);
       shapeScale *= Math.max(0.01, easeOutBack(u));
     }
   }
 
-  // 2. Motion Keluar objek gambar (Fade Out / Didelete Hapus Balik / Pop Out)
   if (outMotion !== 'none' && elOut < outDur) {
-    const uOut = clampVal(elOut / outDur, 0, 1);
+    const uOut = clamp(elOut / outDur, 0, 1);
     const eOut = easeInOutCubic(uOut);
     if (outMotion === 'fade') {
       shapeAlpha *= eOut;
     } else if (outMotion === 'pop') {
-      shapeAlpha *= clampVal(uOut * 2.2, 0, 1);
+      shapeAlpha *= clamp(uOut * 2.2, 0, 1);
       shapeScale *= Math.max(0.01, eOut);
     } else if (outMotion === 'delete') {
       p = Math.min(p, eOut);
       isErasing = true;
       const eCur = uOut > 0.85 ? (1 - uOut) / 0.15 : (uOut < 0.15 ? uOut / 0.15 : 1);
-      curAlpha = Math.max(curAlpha, clampVal(eCur, 0, 1));
+      curAlpha = Math.max(curAlpha, clamp(eCur, 0, 1));
       if (uOut < 0.12) shapeAlpha *= uOut / 0.12;
     }
   }
 
   const cx = x1 + (x2 - x1) * p;
-  const cy = y1 + (y2 - y1) * p;
+  const cy = isPos ? yEntry : (y1 + (y2 - y1) * p);
 
-  const col = d.color || '#c5a46d';
+  const col = d.color || (kind === 'long' ? '#10b981' : kind === 'short' ? '#f43f5e' : '#c5a46d');
   const fillCol = d.fillColor || col;
-  const fillAlpha = d.fillAlpha ?? 0.20;
-  const lw = Math.max(1.5, (d.lineWidth ?? 2.5) * sc);
-  const centerX = (x1 + x2) / 2, centerY = (y1 + y2) / 2;
+  const fillAlpha = d.fillAlpha ?? 0.22;
+  const lw = Math.max(1.5, (d.lineWidth ?? 2.2) * sc);
+  const centerX = (x1 + x2) / 2;
+  const centerY = isPos ? yEntry : (y1 + y2) / 2;
 
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Garis panduan tipis saat dipilih di preview (memudahkan edit posisi meski di awal/akhir animasi)
+  // Garis panduan tipis saat terpilih di editor
   if (selected && (p < 0.99 || shapeAlpha < 0.5) && kind !== 'callout') {
     ctx.save();
     ctx.setLineDash([5 * sc, 4 * sc]);
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.32)';
     ctx.lineWidth = Math.max(1, 1.2 * sc);
-    if (kind === 'rect' || kind === 'fibo') ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
-    else if (kind === 'circle') {
+    if (isPos) {
+      const minY = Math.min(yEntry, yTp, ySl), maxY = Math.max(yEntry, yTp, ySl);
+      ctx.strokeRect(Math.min(x1, x2), minY, Math.abs(x2 - x1), maxY - minY);
+    } else if (kind === 'rect' || kind === 'fibo') {
+      ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+    } else if (kind === 'circle') {
       ctx.beginPath();
       ctx.ellipse(centerX, centerY, Math.max(2, Math.abs(x2 - x1) / 2), Math.max(2, Math.abs(y2 - y1) / 2), 0, 0, Math.PI * 2);
       ctx.stroke();
@@ -708,7 +848,90 @@ export function drawMapping(ctx, d, t, W, H, selected = false) {
       ctx.translate(-centerX, -centerY);
     }
 
-    if (kind === 'rect') {
+    if (isPos) {
+      // === POSISI ENTRY BUY (LONG) & SELL (SHORT) DENGAN ADJUST SL & TP ===
+      const left = Math.min(x1, cx);
+      const right = Math.max(x1, cx);
+      const bw = right - left;
+      const tpCol = d.tpColor || '#10b981';
+      const slCol = d.slColor || '#f43f5e';
+      const enCol = d.entryColor || '#f8fafc';
+
+      const curTpY = yEntry + (yTp - yEntry) * Math.min(1, p * 1.15);
+      const curSlY = yEntry + (ySl - yEntry) * Math.min(1, p * 1.15);
+
+      if (bw > 2) {
+        // Zona Take Profit (Hijau)
+        const tpTop = Math.min(yEntry, curTpY);
+        const tpH = Math.abs(curTpY - yEntry);
+        if (tpH > 1) {
+          ctx.fillStyle = hexToRgba(tpCol, fillAlpha);
+          ctx.fillRect(left, tpTop, bw, tpH);
+          ctx.strokeStyle = tpCol;
+          ctx.lineWidth = Math.max(1.5, lw * 0.85);
+          ctx.beginPath();
+          ctx.moveTo(left, curTpY);
+          ctx.lineTo(right, curTpY);
+          ctx.stroke();
+        }
+
+        // Zona Stop Loss (Merah)
+        const slTop = Math.min(yEntry, curSlY);
+        const slH = Math.abs(curSlY - yEntry);
+        if (slH > 1) {
+          ctx.fillStyle = hexToRgba(slCol, fillAlpha);
+          ctx.fillRect(left, slTop, bw, slH);
+          ctx.strokeStyle = slCol;
+          ctx.lineWidth = Math.max(1.5, lw * 0.85);
+          ctx.beginPath();
+          ctx.moveTo(left, curSlY);
+          ctx.lineTo(right, curSlY);
+          ctx.stroke();
+        }
+
+        // Garis Entry
+        ctx.save();
+        ctx.strokeStyle = enCol;
+        ctx.lineWidth = Math.max(1.8, lw);
+        ctx.setLineDash([7 * sc, 4 * sc]);
+        ctx.beginPath();
+        ctx.moveTo(left, yEntry);
+        ctx.lineTo(right, yEntry);
+        ctx.stroke();
+        ctx.restore();
+
+        // Hitung Rasio Risk:Reward otomatis
+        const reward = Math.abs(yTp - yEntry);
+        const risk = Math.max(1e-3, Math.abs(ySl - yEntry));
+        const rr = (reward / risk).toFixed(2);
+
+        if (p > 0.35 && bw > 32 * sc) {
+          ctx.save();
+          ctx.globalAlpha *= clamp((p - 0.35) / 0.3, 0, 1);
+
+          // Badge TP
+          const tpLabel = d.tpPrice ? `TP ${d.tpPrice}` : 'TP';
+          const tpBadgeY = curTpY < yEntry ? curTpY + 12 * sc : curTpY - 12 * sc;
+          drawBadgePill(ctx, tpLabel, right - 6 * sc, tpBadgeY, hexToRgba(tpCol, 0.94), '#04120b', sc, 'right');
+
+          // Badge SL
+          const slLabel = d.slPrice ? `SL ${d.slPrice}` : 'SL';
+          const slBadgeY = curSlY > yEntry ? curSlY - 12 * sc : curSlY + 12 * sc;
+          drawBadgePill(ctx, slLabel, right - 6 * sc, slBadgeY, hexToRgba(slCol, 0.94), '#ffffff', sc, 'right');
+
+          // Badge Entry + Side + R:R
+          const sideTxt = (d.label || (kind === 'long' ? 'BUY' : 'SELL')).trim();
+          const rrTxt = d.showRR !== false ? ` · 1:${rr} R` : '';
+          const epTxt = d.entryPrice ? ` @ ${d.entryPrice}` : '';
+          const mainTxt = `${sideTxt}${epTxt}${rrTxt}`;
+          drawBadgePill(ctx, mainTxt, left + 6 * sc, yEntry, 'rgba(15,18,24,0.92)', enCol, sc, 'left');
+
+          ctx.restore();
+        }
+      }
+      anchorX = centerX;
+      anchorY = Math.min(yEntry, yTp, ySl);
+    } else if (kind === 'rect') {
       const rx = Math.min(x1, cx), ry = Math.min(y1, cy);
       const rw = Math.abs(cx - x1), rh = Math.abs(cy - y1);
       if (rw > 0.5 && rh > 0.5) {
@@ -722,7 +945,7 @@ export function drawMapping(ctx, d, t, W, H, selected = false) {
       }
       if (d.label && p > 0.3) {
         ctx.save();
-        ctx.globalAlpha *= clampVal((p - 0.3) / 0.35, 0, 1);
+        ctx.globalAlpha *= clamp((p - 0.3) / 0.35, 0, 1);
         const lp = computeLabelPos(d.labelPos, kind, x1, y1, cx, cy, sc);
         drawBadgePill(ctx, d.label, lp.lx, lp.ly, hexToRgba(col, 0.92), '#09090b', sc, lp.align);
         ctx.restore();
@@ -763,7 +986,7 @@ export function drawMapping(ctx, d, t, W, H, selected = false) {
       }
       if (d.label && p > 0.35) {
         ctx.save();
-        ctx.globalAlpha *= clampVal((p - 0.35) / 0.35, 0, 1);
+        ctx.globalAlpha *= clamp((p - 0.35) / 0.35, 0, 1);
         const lp = computeLabelPos(d.labelPos, kind, x1, y1, cx, cy, sc);
         drawBadgePill(ctx, d.label, lp.lx, lp.ly, hexToRgba(col, 0.94), '#09090b', sc, lp.align);
         ctx.restore();
@@ -785,7 +1008,7 @@ export function drawMapping(ctx, d, t, W, H, selected = false) {
       }
       if (d.label && p > 0.4) {
         ctx.save();
-        ctx.globalAlpha *= clampVal((p - 0.4) / 0.35, 0, 1);
+        ctx.globalAlpha *= clamp((p - 0.4) / 0.35, 0, 1);
         const lp = computeLabelPos(d.labelPos, kind, x1, y1, cx, cy, sc);
         drawBadgePill(ctx, d.label, lp.lx, lp.ly, hexToRgba(col, 0.94), '#09090b', sc, lp.align);
         ctx.restore();
@@ -858,39 +1081,55 @@ export function drawMapping(ctx, d, t, W, H, selected = false) {
     anchorX = x1; anchorY = y1;
   }
 
-  // 3. Bubble Chat / Awan dengan Animasi Masuk & Keluar penuh
+  // Bubble / Awan (delegasi animasi ke preset.mjs)
   let noteBox = null;
   const noteTxt = String(d.note || (kind === 'callout' ? d.label : '') || '').trim();
   if (noteTxt) {
-    const nx = (kind === 'callout' ? (d.x2 ?? 0.5) : (d.noteX ?? clampVal((d.x1 + d.x2) / 2, 0.18, 0.82))) * W;
-    const ny = (kind === 'callout' ? (d.y2 ?? 0.25) : (d.noteY ?? clampVal(Math.min(d.y1, d.y2) - 0.12, 0.12, 0.88))) * H;
+    const topRef = isPos ? Math.min(yEntryN, yTpN, ySlN) : Math.min(d.y1 ?? 0.3, d.y2 ?? 0.65);
+    const nx = (kind === 'callout' ? (d.x2 ?? 0.5) : (d.noteX ?? clamp(((d.x1 ?? 0.2) + (d.x2 ?? 0.75)) / 2, 0.18, 0.82))) * W;
+    const ny = (kind === 'callout' ? (d.y2 ?? 0.25) : (d.noteY ?? clamp(topRef - 0.12, 0.12, 0.88))) * H;
     const nIn = d.noteAnimIn || (inMotion === 'none' ? 'none' : 'pop');
     const nOut = d.noteAnimOut != null ? d.noteAnimOut : (outMotion === 'none' ? 'none' : (outMotion === 'delete' ? 'delete' : 'fade'));
-    const nDur = clampVal(d.noteAnimDur ?? 0.38, 0.1, Math.max(0.1, totalDur * 0.45));
+    const nDur = clamp(d.noteAnimDur ?? 0.38, 0.1, Math.max(0.1, totalDur * 0.45));
     const nStart = (kind === 'callout' || inMotion !== 'draw') ? (d.start || 0) : ((d.start || 0) + inDur * 0.68);
-    const nAnim = computeBoxAnim(noteTxt, t, nStart, d.end || (nStart + 1), nIn, nOut, nDur, W, H);
+    const nAnim = computeBoxAnim(noteTxt, t, nStart, d.end || (nStart + 1), nIn, nOut, nDur, W, H, d.noteAnimLoop || 'none');
     noteBox = drawCalloutBox(
       ctx, noteTxt, nAnim.dispText, nx, ny, anchorX, anchorY,
       d.noteStyle || 'bubble', d.noteBg, d.noteColor, col, d.noteSize || 3.4, nAnim, W, H
     );
   }
 
-  // 4. Kursor Auto-Motion (Menyeret saat Masuk / Menghapus Balik saat Delete Keluar)
+  // Kursor Auto-Motion
   if (curAlpha > 0.01 && kind !== 'callout') {
     drawMotionCursor(ctx, cx, cy, d.cursor || 'finger', sc, curAlpha, isErasing || (elIn / inDur) < 0.98, col, isErasing);
   }
 
-  // 5. Handle Edit (hanya di pratinjau saat dipilih)
+  // Handle interaktif (besar & nyaman untuk sentuhan jari di HP)
+  let tpHandle = null, slHandle = null, entryHandle = null;
+  if (isPos) {
+    tpHandle = { x: centerX, y: yTp };
+    slHandle = { x: centerX, y: ySl };
+    entryHandle = { x: centerX, y: yEntry };
+  }
+
   if (selected) {
     const drawH = (hx, hy, c) => {
       ctx.save();
-      ctx.beginPath(); ctx.arc(hx, hy, 6.5 * sc, 0, Math.PI * 2);
+      ctx.beginPath(); ctx.arc(hx, hy, 7.5 * sc, 0, Math.PI * 2);
       ctx.fillStyle = c || '#10b981'; ctx.fill();
-      ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.lineWidth = 2.2; ctx.strokeStyle = '#ffffff'; ctx.stroke();
       ctx.restore();
     };
-    drawH(x1, y1, '#22d3ee');
-    drawH(x2, y2, '#10b981');
+    if (isPos) {
+      drawH(x1, yEntry, '#38bdf8');
+      drawH(x2, yEntry, '#38bdf8');
+      drawH(tpHandle.x, tpHandle.y, d.tpColor || '#10b981');
+      drawH(slHandle.x, slHandle.y, d.slColor || '#f43f5e');
+      drawH(entryHandle.x, entryHandle.y, '#f8fafc');
+    } else {
+      drawH(x1, y1, '#22d3ee');
+      drawH(x2, y2, '#10b981');
+    }
     if (noteBox && kind !== 'callout') {
       drawH(noteBox.x + noteBox.w / 2, noteBox.y + noteBox.h / 2, '#f59e0b');
     }
@@ -898,63 +1137,30 @@ export function drawMapping(ctx, d, t, W, H, selected = false) {
 
   ctx.restore();
 
-  const pad = Math.max(14, 16 * sc);
-  const bx = Math.min(x1, x2) - pad, by = Math.min(y1, y2) - pad;
-  const bw = Math.abs(x2 - x1) + pad * 2, bh = Math.abs(y2 - y1) + pad * 2;
+  const pad = Math.max(16, 18 * sc);
+  const bx = Math.min(x1, x2) - pad;
+  const bw = Math.abs(x2 - x1) + pad * 2;
+  const by = (isPos ? Math.min(yEntry, yTp, ySl) : Math.min(y1, y2)) - pad;
+  const bh = (isPos ? Math.max(yEntry, yTp, ySl) - Math.min(yEntry, yTp, ySl) : Math.abs(y2 - y1)) + pad * 2;
+
   return {
     box: { x: bx, y: by, w: bw, h: bh },
-    p1: { x: x1, y: y1 },
-    p2: { x: x2, y: y2 },
+    p1: { x: x1, y: isPos ? yEntry : y1 },
+    p2: { x: x2, y: isPos ? yEntry : y2 },
+    tpHandle,
+    slHandle,
+    entryHandle,
     noteBox,
   };
 }
 
-/* ---------------- teks (dukungan align kiri/tengah/kanan + animasi masuk & keluar) ---------------- */
+/* ---------------- teks (delegasi penuh ke engine preset.mjs) ---------------- */
 export function textMetrics(ctx, t, W, H, overrideText = null) {
-  const px = Math.max(8, (t.size / 100) * H);
-  ctx.font = `${t.bold ? 700 : 500} ${px}px ${FONTS[t.font] || FONTS.sans}`;
-  const lines = String(overrideText ?? t.text ?? '').split('\n');
-  const lh = px * 1.25;
-  let w = 0; for (const ln of lines) w = Math.max(w, ctx.measureText(ln).width);
-  const pad = px * 0.35, h = lines.length * lh;
-  const align = t.align || 'center';
-  const ax = t.x * W, cy = t.y * H;
-  const cx = align === 'left' ? ax + w / 2 : (align === 'right' ? ax - w / 2 : ax);
-  const boxX = align === 'left' ? ax - pad : (align === 'right' ? ax - w - pad : ax - w / 2 - pad);
-  return { px, lines, lh, pad, ax, cx, cy, w, h, align, box: { x: boxX, y: cy - h / 2 - pad / 2, w: w + pad * 2, h: h + pad } };
+  return measurePresetText(ctx, t, W, H, FONTS, overrideText);
 }
 
 export function drawText(ctx, t, W, H, curTime = null) {
-  const fullM = textMetrics(ctx, t, W, H);
-  const anim = computeBoxAnim(t.text, curTime, t.start, t.end, t.animIn || 'none', t.animOut || 'none', t.animDur ?? 0.35, W, H);
-  if (anim.alpha <= 0.01 || anim.scale <= 0.01) return fullM.box;
-
-  const dispLines = String(anim.dispText || '').split('\n');
-  ctx.save();
-  ctx.globalAlpha *= anim.alpha;
-  ctx.translate(fullM.cx + anim.dx, fullM.cy + anim.dy);
-  ctx.scale(anim.scale, anim.scale);
-  ctx.translate(-fullM.cx, -fullM.cy);
-
-  ctx.font = `${t.bold ? 700 : 500} ${fullM.px}px ${FONTS[t.font] || FONTS.sans}`;
-  ctx.textAlign = fullM.align;
-  ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-
-  if (t.bg) {
-    ctx.fillStyle = t.bgColor || 'rgba(0,0,0,.6)';
-    const b = fullM.box, r = fullM.px * 0.25;
-    roundRectPath(ctx, b.x, b.y, b.w, b.h, r);
-    ctx.fill();
-  }
-  dispLines.forEach((ln, i) => {
-    const y = fullM.cy - fullM.h / 2 + fullM.lh * (i + 0.5);
-    if (!t.bg) { ctx.lineWidth = fullM.px / 7; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(ln, fullM.ax, y); }
-    ctx.fillStyle = t.color || '#fff';
-    ctx.fillText(ln, fullM.ax, y);
-  });
-  ctx.restore();
-  return fullM.box;
+  return renderAnimatedText(ctx, t, W, H, curTime, FONTS);
 }
 
 /* ---------------- sumber media (satu Input per media; aman untuk solid & gambar) ---------------- */
@@ -998,22 +1204,31 @@ export function createPool(media, W = 1280, H = 720) {
   };
 }
 
-/* ---------------- mixing audio ---------------- */
+/* ---------------- mixing audio (aman untuk timelapse hingga 100x) ---------------- */
 export function audioSources(p) {
   const out = [];
   for (const L of videoLayout(p)) {
     const c = L.clip;
-    if (!c.solid && c.mid && !c.mute && (c.vol ?? 1) > 0) {
-      out.push({ mid: c.mid, tl: L.start, in: c.in, out: c.out, vol: c.vol ?? 1, sp: c.speed || 1 });
+    const sp = clampSpeed(c.speed || 1);
+    if (!c.solid && c.mid && !c.mute && (c.vol ?? 1) > 0 && sp <= MAX_AUDIO_SPEED && sp >= MIN_AUDIO_SPEED) {
+      out.push({ mid: c.mid, tl: L.start, in: c.in, out: c.out, vol: c.vol ?? 1, sp });
     }
   }
-  for (const c of p.a) {
-    if (c.mid && (c.vol ?? 1) > 0) {
-      out.push({ mid: c.mid, tl: c.start, in: c.in, out: c.out, vol: c.vol ?? 1, sp: c.speed || 1 });
+  for (const lv of (p.vl || [])) {
+    const sp = clampSpeed(lv.speed || 1);
+    if (lv.mid && !lv.mute && (lv.vol ?? 1) > 0 && sp <= MAX_AUDIO_SPEED && sp >= MIN_AUDIO_SPEED) {
+      out.push({ mid: lv.mid, tl: lv.start || 0, in: lv.in || 0, out: lv.out || 0, vol: lv.vol ?? 1, sp });
+    }
+  }
+  for (const c of (p.a || [])) {
+    const sp = clampSpeed(c.speed || 1);
+    if (c.mid && (c.vol ?? 1) > 0 && sp <= MAX_AUDIO_SPEED && sp >= MIN_AUDIO_SPEED) {
+      out.push({ mid: c.mid, tl: c.start || 0, in: c.in || 0, out: c.out || 0, vol: c.vol ?? 1, sp });
     }
   }
   return out;
 }
+
 export async function mixRange(sources, getSink, c0, c1, sr, ch) {
   const octx = new OfflineAudioContext(ch, Math.max(1, Math.round((c1 - c0) * sr)), sr);
   for (const s of sources) {
@@ -1034,6 +1249,7 @@ export async function mixRange(sources, getSink, c0, c1, sr, ch) {
   }
   return octx.startRendering();
 }
+
 export async function mixMono16k(sources, pool, c0, c1, onProgress, signal) {
   const SR16 = 16000, total = Math.max(1, Math.round((c1 - c0) * SR16)), out = new Float32Array(total);
   let pos = 0;
@@ -1056,8 +1272,8 @@ export function encodeWavMono16(pcm, sampleRate = 16000) {
   const ws = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
   ws(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); ws(8, 'WAVE');
   ws(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
-  v.setUint16(22, 1, true); v.setUint32(24, sampleRate, true);
-  v.setUint32(28, sampleRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  ws(22, 1, true); v.setUint32(24, sampleRate, true);
+  ws(28, sampleRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
   ws(36, 'data'); v.setUint32(40, len * 2, true);
   let off = 44;
   for (let i = 0; i < len; i++, off += 2) {
@@ -1203,7 +1419,7 @@ export async function extractAudioChunksForAI(blob, opts = {}, onProgress = () =
     const p95 = sorted[Math.floor(sorted.length * 0.95)] || Math.max(p50 * 2, 0.05);
     const hype = [], topHypeTimes = [];
     for (let s = 0; s < rmsArr.length; s++) {
-      const score = Math.round(clampVal((rmsArr[s] - p50 * 0.5) / Math.max(1e-4, p95 - p50 * 0.5), 0, 1) * 100);
+      const score = Math.round(clamp((rmsArr[s] - p50 * 0.5) / Math.max(1e-4, p95 - p50 * 0.5), 0, 1) * 100);
       hype.push({ t: s, rms: rmsArr[s], score });
       if (s >= t0 && score >= 78) topHypeTimes.push({ t: s, score });
     }
@@ -1305,7 +1521,7 @@ export async function sampleMediaFrames(blob, timestamps, maxWidth = 480, signal
 }
 
 export function buildSplitLayoutFromFaces(faces, opts = {}) {
-  const topRatio = clampVal(opts.topRatio ?? 0.38, 0.22, 0.6);
+  const topRatio = clamp(opts.topRatio ?? 0.38, 0.22, 0.6);
   const fallback = SPLIT_PRESETS[opts.fallback || 'bottom-right'] || SPLIT_PRESETS['bottom-right'];
   if (!Array.isArray(faces) || !faces.length) {
     return { topRatio, swap: false, divider: '#09090b', cam: { ...fallback.cam }, game: { ...fallback.game }, detected: false };
@@ -1317,10 +1533,10 @@ export function buildSplitLayoutFromFaces(faces, opts = {}) {
   const fw = med(faces.map(f => f.w));
   const fh = med(faces.map(f => f.h));
 
-  const camW = clampVal(Math.max(fw * 2.8, 0.22), 0.18, 0.42);
-  const camH = clampVal(Math.max(fh * 2.6, 0.28), 0.22, 0.48);
-  const camX = clampVal(fx - camW / 2, 0, 1 - camW);
-  const camY = clampVal(fy - camH * 0.44, 0, 1 - camH);
+  const camW = clamp(Math.max(fw * 2.8, 0.22), 0.18, 0.42);
+  const camH = clamp(Math.max(fh * 2.6, 0.28), 0.22, 0.48);
+  const camX = clamp(fx - camW / 2, 0, 1 - camW);
+  const camY = clamp(fy - camH * 0.44, 0, 1 - camH);
 
   let gameX = 0.14, gameW = 0.72;
   if (fx < 0.32) { gameX = 0.20; gameW = 0.78; }
@@ -1344,7 +1560,7 @@ export function buildPodcastTrack(samples, opts = {}) {
   const widthRatio = Math.max(1, (srcAsp / dstAsp) * zoom);
   const maxOx = Math.max(0, (widthRatio - 1) / 2);
 
-  const cxToOx = cx => clampVal((0.5 - cx) * widthRatio, -maxOx, maxOx);
+  const cxToOx = cx => clamp((0.5 - cx) * widthRatio, -maxOx, maxOx);
 
   const raw = [];
   let lastCx = 0.5;
@@ -1421,7 +1637,7 @@ export function findLocalViralCandidates(segments, hypeData = [], opts = {}) {
       if (cleanEnd) score += 6;
       if (wps >= 1.8 && wps <= 3.8) score += 10;
       score += Math.round(hypePeak * 0.14 + hypeAvg * 0.08);
-      score = clampVal(score, 40, 98);
+      score = clamp(score, 40, 98);
 
       const titleRaw = hookText.replace(/\s+/g, ' ').trim().slice(0, 64);
       const reasons = [];
@@ -1477,7 +1693,7 @@ export async function computePeaks(blob, bucket = 0.02) {
   } finally { try { input.dispose?.(); } catch { /* abaikan */ } }
 }
 
-/* ---------------- ekspor ---------------- */
+/* ---------------- ekspor offline (dukungan speed 0.1x–100x, transisi, & Z-Index layer) ---------------- */
 async function pickFormat(W, H, fps, want) {
   const vOpt = { width: W, height: H, frameRate: fps }, aOpt = { numberOfChannels: 2, sampleRate: SR };
   if (want !== 'webm') {
@@ -1499,6 +1715,9 @@ export async function renderProject(p, media, opts = {}, onProgress = () => {}, 
   const pool = createPool(media, W, H);
 
   const canvas = makeCanvas(W, H), ctx = canvas.getContext('2d');
+  const prevBuf = makeCanvas(W, H), prevCtx = prevBuf.getContext('2d');
+  const curBuf = makeCanvas(W, H), curCtx = curBuf.getContext('2d');
+
   const output = new Output({ format: sel.fmt, target: new BufferTarget() });
   const vsrc = new CanvasSource(canvas, { codec: sel.v, quality: QUALITY[opts.quality] || QUALITY_HIGH });
   output.addVideoTrack(vsrc, { frameRate: fps });
@@ -1515,7 +1734,7 @@ export async function renderProject(p, media, opts = {}, onProgress = () => {}, 
   if (withAudio) { audioOut = new AudioBufferSource({ codec: sel.a, quality: QUALITY_HIGH }); output.addAudioTrack(audioOut); }
   await output.start();
 
-  const ovs = (p.o || []).filter(o => o.end > o.start), bitmaps = new Map();
+  const bitmaps = new Map();
   const loadImg = async (mid) => {
     if (!mid || bitmaps.has(mid)) return;
     const m = media.get(mid);
@@ -1523,39 +1742,102 @@ export async function renderProject(p, media, opts = {}, onProgress = () => {}, 
     try { bitmaps.set(mid, await createImageBitmap(m.blob)); }
     catch { if (m.img) bitmaps.set(mid, m.img); }
   };
-  for (const o of ovs) await loadImg(o.mid);
+  for (const o of (p.o || [])) await loadImg(o.mid);
   for (const L of layout) {
     const c = L.clip;
     if (!c.solid && c.mid && media.get(c.mid)?.kind === 'image') await loadImg(c.mid);
   }
-  const draws = (p.d || []).filter(d => d.end > d.start);
-  const texts = (p.t || []).filter(t => t.end > t.start && String(t.text || '').trim());
+  for (const lv of (p.vl || [])) {
+    if (lv.mid && media.get(lv.mid)?.kind === 'image') await loadImg(lv.mid);
+  }
+
+  // Siapkan tumpukan layer terurut berdasarkan Z-Index (p.vl, p.o, p.d, p.t)
+  const orderedLayers = getAllLayers(p).filter(({ kind, item }) => {
+    if (kind === 'vl') return clipLen(item) > 0;
+    if (kind === 't') return (item.end || 0) > (item.start || 0) && String(item.text || '').trim();
+    return (item.end || 0) > (item.start || 0);
+  });
 
   const totalFrames = Math.ceil(D * fps), dur = 1 / fps;
   let frame = 0;
-  const paint = async (i, wc, clip, srcTime = 0) => {
-    abort();
-    const t = i / fps;
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  let hasPrevClipFrame = false;
+
+  const paintBaseClip = (targetCtx, wc, clip, srcTime, localTime, clipDuration) => {
+    targetCtx.fillStyle = '#000';
+    targetCtx.fillRect(0, 0, W, H);
     if (clip && clip.solid) {
-      ctx.fillStyle = clip.color || '#000';
-      ctx.fillRect(0, 0, W, H);
+      targetCtx.fillStyle = clip.color || '#000';
+      targetCtx.fillRect(0, 0, W, H);
+      applyVideoFxPost(targetCtx, clip, localTime, clipDuration, W, H);
     } else if (wc && wc.canvas) {
-      drawVideoFrame(ctx, wc.canvas, wc.canvas.width, wc.canvas.height, W, H, clip, fit, srcTime);
+      drawVideoFrame(targetCtx, wc.canvas, wc.canvas.width, wc.canvas.height, W, H, clip, fit, srcTime, localTime, clipDuration);
     } else if (clip && clip.mid) {
       const bm = bitmaps.get(clip.mid);
       if (bm) {
         const bw = bm.width || bm.naturalWidth || 0;
         const bh = bm.height || bm.naturalHeight || 0;
-        if (bw && bh) drawVideoFrame(ctx, bm, bw, bh, W, H, clip, fit, 0);
+        if (bw && bh) drawVideoFrame(targetCtx, bm, bw, bh, W, H, clip, fit, 0, localTime, clipDuration);
       }
     }
-    for (const o of ovs) if (t >= o.start && t < o.end) {
-      const bm = bitmaps.get(o.mid);
-      if (bm) drawOverlay(ctx, bm, bm.width || bm.naturalWidth, bm.height || bm.naturalHeight, o, W, H);
+  };
+
+  const paint = async (i, wc, clip, srcTime = 0, clipStart = 0, clipDur = 1) => {
+    abort();
+    const t = i / fps;
+    const localTime = Math.max(0, t - clipStart);
+    const transId = clip && clip.transition && clip.transition !== 'none' ? clip.transition : 'none';
+    const transDur = clamp((clip && clip.transitionDur) ?? 0.45, 0.1, Math.max(0.1, clipDur * 0.5));
+
+    if (hasPrevClipFrame && transId !== 'none' && localTime < transDur) {
+      paintBaseClip(curCtx, wc, clip, srcTime, localTime, clipDur);
+      drawClipTransition(ctx, prevBuf, curBuf, transId, localTime / transDur, W, H);
+    } else {
+      paintBaseClip(ctx, wc, clip, srcTime, localTime, clipDur);
     }
-    for (const dr of draws) if (t >= dr.start && t < dr.end) drawMapping(ctx, dr, t, W, H, false);
-    for (const tx of texts) if (t >= tx.start && t < tx.end) drawText(ctx, tx, W, H, t);
+
+    // Simpan frame terakhir klip agar bisa dipakai transisi klip berikutnya
+    if (clip && t + dur >= clipStart + clipDur - 1e-6) {
+      prevCtx.clearRect(0, 0, W, H);
+      prevCtx.drawImage(canvas, 0, 0, W, H);
+      hasPrevClipFrame = true;
+    }
+
+    // Render seluruh layer sesuai urutan Z-Index (bawah -> atas)
+    for (const { kind, item } of orderedLayers) {
+      if (kind === 'vl') {
+        const lvStart = item.start || 0;
+        const lvDur = clipLen(item);
+        const lvEnd = lvStart + lvDur;
+        if (t < lvStart || t >= lvEnd) continue;
+        const m = item.mid ? media.get(item.mid) : null;
+        if (m && m.kind === 'image') {
+          const bm = bitmaps.get(item.mid);
+          if (bm) drawVideoLayer(ctx, bm, bm.width || bm.naturalWidth, bm.height || bm.naturalHeight, item, W, H, t - lvStart, lvDur);
+        } else if (item.mid) {
+          const sink = await pool.videoSink(item.mid);
+          if (sink) {
+            const sp = clampSpeed(item.speed || 1);
+            const lvSrcT = Math.min(item.out || 0, (item.in || 0) + (t - lvStart) * sp);
+            for await (const lwc of sink.canvasesAtTimestamps([lvSrcT])) {
+              if (lwc && lwc.canvas) {
+                drawVideoLayer(ctx, lwc.canvas, lwc.canvas.width, lwc.canvas.height, item, W, H, t - lvStart, lvDur);
+              }
+              break;
+            }
+          }
+        }
+      } else if (kind === 'o') {
+        if (t >= item.start && t < item.end) {
+          const bm = bitmaps.get(item.mid);
+          if (bm) drawOverlay(ctx, bm, bm.width || bm.naturalWidth, bm.height || bm.naturalHeight, item, W, H);
+        }
+      } else if (kind === 'd') {
+        if (t >= item.start && t < item.end) drawMapping(ctx, item, t, W, H, false);
+      } else if (kind === 't') {
+        if (t >= item.start && t < item.end) drawText(ctx, item, W, H, t);
+      }
+    }
+
     await vsrc.add(t, dur);
     frame++;
     if (frame % 5 === 0) onProgress(Math.min(0.85, (frame / totalFrames) * (withAudio ? 0.85 : 0.98)), 'Render video');
@@ -1564,24 +1846,38 @@ export async function renderProject(p, media, opts = {}, onProgress = () => {}, 
   let i = 0;
   try {
     for (const L of layout) {
-      const iEnd = Math.min(totalFrames, Math.ceil(L.end * fps - 1e-9)), sp = L.clip.speed || 1;
+      const iEnd = Math.min(totalFrames, Math.ceil(L.end * fps - 1e-9));
+      const sp = clampSpeed(L.clip.speed || 1);
+      const cDur = Math.max(0.05, L.end - L.start);
       const idx = [], ts = [];
-      for (; i < iEnd; i++) { idx.push(i); ts.push(Math.min(L.clip.out, L.clip.in + Math.max(0, i / fps - L.start) * sp)); }
+      for (; i < iEnd; i++) {
+        idx.push(i);
+        ts.push(Math.min(L.clip.out, L.clip.in + Math.max(0, i / fps - L.start) * sp));
+      }
       if (!idx.length) continue;
 
       const m = L.clip.mid ? media.get(L.clip.mid) : null;
       if (L.clip.solid || (m && m.kind === 'image')) {
-        for (let k = 0; k < idx.length; k++) await paint(idx[k], null, L.clip, ts[k]);
+        for (let k = 0; k < idx.length; k++) await paint(idx[k], null, L.clip, ts[k], L.start, cDur);
         continue;
       }
 
       const sink = await pool.videoSink(L.clip.mid);
-      if (!sink) { for (let k = 0; k < idx.length; k++) await paint(idx[k], null, L.clip, ts[k]); continue; }
+      if (!sink) {
+        for (let k = 0; k < idx.length; k++) await paint(idx[k], null, L.clip, ts[k], L.start, cDur);
+        continue;
+      }
       let n = 0;
-      for await (const wc of sink.canvasesAtTimestamps(ts)) { await paint(idx[n], wc, L.clip, ts[n]); n++; }
-      while (n < idx.length) { await paint(idx[n], null, L.clip, ts[n]); n++; }
+      for await (const wc of sink.canvasesAtTimestamps(ts)) {
+        await paint(idx[n], wc, L.clip, ts[n], L.start, cDur);
+        n++;
+      }
+      while (n < idx.length) {
+        await paint(idx[n], null, L.clip, ts[n], L.start, cDur);
+        n++;
+      }
     }
-    while (i < totalFrames) { await paint(i, null, null, 0); i++; }
+    while (i < totalFrames) { await paint(i, null, null, 0, 0, 1); i++; }
     vsrc.close();
 
     if (audioOut) {
@@ -1596,7 +1892,14 @@ export async function renderProject(p, media, opts = {}, onProgress = () => {}, 
 
     await output.finalize();
     onProgress(1, 'Selesai');
-    return { blob: new Blob([output.target.buffer], { type: sel.mime }), ext: sel.ext, mime: sel.mime, vcodec: sel.v, acodec: audioOut ? sel.a : null, duration: D };
+    return {
+      blob: new Blob([output.target.buffer], { type: sel.mime }),
+      ext: sel.ext,
+      mime: sel.mime,
+      vcodec: sel.v,
+      acodec: audioOut ? sel.a : null,
+      duration: D,
+    };
   } finally {
     pool.dispose();
     for (const b of bitmaps.values()) {
@@ -1611,6 +1914,14 @@ export async function probeMedia(blob) {
   try {
     const vt = await input.getPrimaryVideoTrack(), at = await input.getPrimaryAudioTrack();
     let dur = 0; try { dur = await input.computeDuration(); } catch { /* abaikan */ }
-    return { hasVideo: !!vt, hasAudio: !!at, w: vt ? vt.displayWidth : 0, h: vt ? vt.displayHeight : 0, dur: dur || 0, vcodec: vt ? vt.codec : null, acodec: at ? at.codec : null };
+    return {
+      hasVideo: !!vt,
+      hasAudio: !!at,
+      w: vt ? vt.displayWidth : 0,
+      h: vt ? vt.displayHeight : 0,
+      dur: dur || 0,
+      vcodec: vt ? vt.codec : null,
+      acodec: at ? at.codec : null,
+    };
   } finally { try { input.dispose?.(); } catch { /* abaikan */ } }
 }
