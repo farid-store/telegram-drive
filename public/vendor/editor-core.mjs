@@ -1693,74 +1693,107 @@ export async function computePeaks(blob, bucket = 0.02) {
   } finally { try { input.dispose?.(); } catch { /* abaikan */ } }
 }
 
-/* ---------------- ekspor offline (dukungan speed 0.1x–100x, transisi, & Z-Index layer) ---------------- */
-async function pickFormat(W, H, fps, want) {
-  const vOpt = { width: W, height: H, frameRate: fps }, aOpt = { numberOfChannels: 2, sampleRate: SR };
+/* ---------------- ekspor offline (dukungan Safari iOS/macOS, speed 0.1x–100x, transisi, & Z-Index) ---------------- */
+const makeDomCanvas = (w, h) => typeof document !== 'undefined'
+  ? Object.assign(document.createElement('canvas'), { width: w, height: h })
+  : makeCanvas(w, h);
+
+async function pickFormat(W, H, fps, want, needAudio = true) {
+  const vOpt = { width: W, height: H, frameRate: fps };
+  const aOpt = { numberOfChannels: 2, sampleRate: SR };
+  const tryVideo = async (codecs) => {
+    try { return await getFirstEncodableVideoCodec(codecs, vOpt); } catch { return null; }
+  };
+  const tryAudio = async (codecs) => {
+    if (!needAudio) return null;
+    try { return await getFirstEncodableAudioCodec(codecs, aOpt); } catch { return null; }
+  };
+
   if (want !== 'webm') {
-    const v = await getFirstEncodableVideoCodec(['avc'], vOpt), a = await getFirstEncodableAudioCodec(['aac'], aOpt);
-    if (v && a) return { fmt: new Mp4OutputFormat({ fastStart: 'in-memory' }), v, a, ext: 'mp4', mime: 'video/mp4' };
+    const v = await tryVideo(['avc']);
+    const a = await tryAudio(['aac']);
+    if (v && (!needAudio || a)) {
+      return { fmt: new Mp4OutputFormat({ fastStart: 'in-memory' }), v, a, ext: 'mp4', mime: 'video/mp4' };
+    }
   }
   if (want !== 'mp4') {
-    const v = await getFirstEncodableVideoCodec(['vp9', 'vp8', 'av1'], vOpt), a = await getFirstEncodableAudioCodec(['opus', 'vorbis'], aOpt);
-    if (v && a) return { fmt: new WebMOutputFormat(), v, a, ext: 'webm', mime: 'video/webm' };
+    const v = await tryVideo(['vp9', 'vp8', 'av1']);
+    const a = await tryAudio(['opus', 'vorbis']);
+    if (v && (!needAudio || a)) {
+      return { fmt: new WebMOutputFormat(), v, a, ext: 'webm', mime: 'video/webm' };
+    }
   }
-  throw new Error('Browser ini belum bisa meng-encode video. Gunakan Chrome/Edge terbaru (desktop atau Android).');
+  return null;
 }
 
-export async function renderProject(p, media, opts = {}, onProgress = () => {}, signal) {
-  const W = p.w, H = p.h, fps = p.fps || 30, D = projectDuration(p), fit = p.fit || 'fit';
-  if (D <= 0) throw new Error('Timeline masih kosong');
+function pickMediaRecorderMime(want) {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return null;
+  const mp4List = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4;codecs=avc1,mp4a.40.2',
+    'video/mp4;codecs=avc1',
+    'video/mp4',
+  ];
+  const webmList = [
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm;codecs=vp8',
+    'video/webm',
+  ];
+  const cands = want === 'webm' ? [...webmList, ...mp4List] : [...mp4List, ...webmList];
+  for (const m of cands) {
+    try { if (MediaRecorder.isTypeSupported(m)) return m; } catch { /* abaikan */ }
+  }
+  return '';
+}
+
+async function renderWithMediaRecorder(p, media, opts, onProgress, signal, ctxState) {
+  const { W, H, fps, D, fit, pool, layout, asrc, withAudio, bitmaps, orderedLayers } = ctxState;
   const abort = () => { if (signal && signal.aborted) throw new DOMException('Dibatalkan', 'AbortError'); };
-  const sel = await pickFormat(W, H, fps, opts.format);
-  const pool = createPool(media, W, H);
-
-  const canvas = makeCanvas(W, H), ctx = canvas.getContext('2d');
-  const prevBuf = makeCanvas(W, H), prevCtx = prevBuf.getContext('2d');
-  const curBuf = makeCanvas(W, H), curCtx = curBuf.getContext('2d');
-
-  const output = new Output({ format: sel.fmt, target: new BufferTarget() });
-  const vsrc = new CanvasSource(canvas, { codec: sel.v, quality: QUALITY[opts.quality] || QUALITY_HIGH });
-  output.addVideoTrack(vsrc, { frameRate: fps });
-
-  const layout = videoLayout(p);
-  const asrc = audioSources(p).filter(s => {
-    const m = media.get(s.mid);
-    return m && m.kind !== 'image';
-  });
-
-  let withAudio = false;
-  for (const s of asrc) { if (await pool.audioSink(s.mid)) { withAudio = true; break; } }
-  let audioOut = null;
-  if (withAudio) { audioOut = new AudioBufferSource({ codec: sel.a, quality: QUALITY_HIGH }); output.addAudioTrack(audioOut); }
-  await output.start();
-
-  const bitmaps = new Map();
-  const loadImg = async (mid) => {
-    if (!mid || bitmaps.has(mid)) return;
-    const m = media.get(mid);
-    if (!m) return;
-    try { bitmaps.set(mid, await createImageBitmap(m.blob)); }
-    catch { if (m.img) bitmaps.set(mid, m.img); }
-  };
-  for (const o of (p.o || [])) await loadImg(o.mid);
-  for (const L of layout) {
-    const c = L.clip;
-    if (!c.solid && c.mid && media.get(c.mid)?.kind === 'image') await loadImg(c.mid);
-  }
-  for (const lv of (p.vl || [])) {
-    if (lv.mid && media.get(lv.mid)?.kind === 'image') await loadImg(lv.mid);
+  const mime = pickMediaRecorderMime(opts.format);
+  if (mime === null) {
+    throw new Error('Browser ini tidak mendukung WebCodecs maupun MediaRecorder. Pastikan halaman dibuka lewat HTTPS.');
   }
 
-  // Siapkan tumpukan layer terurut berdasarkan Z-Index (p.vl, p.o, p.d, p.t)
-  const orderedLayers = getAllLayers(p).filter(({ kind, item }) => {
-    if (kind === 'vl') return clipLen(item) > 0;
-    if (kind === 't') return (item.end || 0) > (item.start || 0) && String(item.text || '').trim();
-    return (item.end || 0) > (item.start || 0);
-  });
+  const canvas = makeDomCanvas(W, H);
+  const ctx = canvas.getContext('2d');
+  const prevBuf = makeDomCanvas(W, H), prevCtx = prevBuf.getContext('2d');
+  const curBuf = makeDomCanvas(W, H), curCtx = curBuf.getContext('2d');
 
-  const totalFrames = Math.ceil(D * fps), dur = 1 / fps;
-  let frame = 0;
-  let hasPrevClipFrame = false;
+  if (typeof canvas.captureStream !== 'function') {
+    throw new Error('Safari versi ini tidak mendukung captureStream() untuk ekspor.');
+  }
+
+  // Siapkan audio stream bila proyek memiliki audio
+  let actx = null, dest = null, mixedBuf = null;
+  if (withAudio) {
+    onProgress(0.05, 'Menyiapkan audio (Safari Mode)');
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      actx = new AC({ sampleRate: SR });
+      dest = actx.createMediaStreamDestination();
+      mixedBuf = await mixRange(asrc, mid => pool.audioSink(mid), 0, D, SR, 2);
+    } catch {
+      actx = null; dest = null; mixedBuf = null;
+    }
+  }
+
+  const vStream = canvas.captureStream(fps);
+  const tracks = [...vStream.getVideoTracks()];
+  if (dest && mixedBuf) tracks.push(...dest.stream.getAudioTracks());
+  const stream = new MediaStream(tracks);
+
+  const bps = opts.quality === 'veryhigh' ? 8_000_000 : opts.quality === 'high' ? 5_000_000 : opts.quality === 'medium' ? 2_800_000 : 1_500_000;
+  const recOpts = { videoBitsPerSecond: bps };
+  if (mime) recOpts.mimeType = mime;
+
+  const chunks = [];
+  const rec = new MediaRecorder(stream, recOpts);
+  rec.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+  const stoppedP = new Promise((resolve, reject) => {
+    rec.onstop = () => resolve();
+    rec.onerror = e => reject((e && e.error) || new Error('MediaRecorder gagal merekam'));
+  });
 
   const paintBaseClip = (targetCtx, wc, clip, srcTime, localTime, clipDuration) => {
     targetCtx.fillStyle = '#000';
@@ -1781,70 +1814,281 @@ export async function renderProject(p, media, opts = {}, onProgress = () => {}, 
     }
   };
 
-  const paint = async (i, wc, clip, srcTime = 0, clipStart = 0, clipDur = 1) => {
-    abort();
-    const t = i / fps;
-    const localTime = Math.max(0, t - clipStart);
-    const transId = clip && clip.transition && clip.transition !== 'none' ? clip.transition : 'none';
-    const transDur = clamp((clip && clip.transitionDur) ?? 0.45, 0.1, Math.max(0.1, clipDur * 0.5));
+  let srcNode = null;
+  let hasPrevClipFrame = false;
+  const totalFrames = Math.ceil(D * fps), dur = 1 / fps;
+  let frame = 0;
 
-    if (hasPrevClipFrame && transId !== 'none' && localTime < transDur) {
-      paintBaseClip(curCtx, wc, clip, srcTime, localTime, clipDur);
-      drawClipTransition(ctx, prevBuf, curBuf, transId, localTime / transDur, W, H);
-    } else {
-      paintBaseClip(ctx, wc, clip, srcTime, localTime, clipDur);
+  try {
+    if (actx && actx.state === 'suspended') await actx.resume().catch(() => {});
+    rec.start(250);
+    const startWall = performance.now();
+    if (actx && dest && mixedBuf) {
+      srcNode = actx.createBufferSource();
+      srcNode.buffer = mixedBuf;
+      srcNode.connect(dest);
+      srcNode.start();
     }
 
-    // Simpan frame terakhir klip agar bisa dipakai transisi klip berikutnya
-    if (clip && t + dur >= clipStart + clipDur - 1e-6) {
-      prevCtx.clearRect(0, 0, W, H);
-      prevCtx.drawImage(canvas, 0, 0, W, H);
-      hasPrevClipFrame = true;
-    }
+    const paintAndPace = async (i, wc, clip, srcTime = 0, clipStart = 0, clipDur = 1) => {
+      abort();
+      const t = i / fps;
+      const localTime = Math.max(0, t - clipStart);
+      const transId = clip && clip.transition && clip.transition !== 'none' ? clip.transition : 'none';
+      const transDur = clamp((clip && clip.transitionDur) ?? 0.45, 0.1, Math.max(0.1, clipDur * 0.5));
 
-    // Render seluruh layer sesuai urutan Z-Index (bawah -> atas)
-    for (const { kind, item } of orderedLayers) {
-      if (kind === 'vl') {
-        const lvStart = item.start || 0;
-        const lvDur = clipLen(item);
-        const lvEnd = lvStart + lvDur;
-        if (t < lvStart || t >= lvEnd) continue;
-        const m = item.mid ? media.get(item.mid) : null;
-        if (m && m.kind === 'image') {
-          const bm = bitmaps.get(item.mid);
-          if (bm) drawVideoLayer(ctx, bm, bm.width || bm.naturalWidth, bm.height || bm.naturalHeight, item, W, H, t - lvStart, lvDur);
-        } else if (item.mid) {
-          const sink = await pool.videoSink(item.mid);
-          if (sink) {
-            const sp = clampSpeed(item.speed || 1);
-            const lvSrcT = Math.min(item.out || 0, (item.in || 0) + (t - lvStart) * sp);
-            for await (const lwc of sink.canvasesAtTimestamps([lvSrcT])) {
-              if (lwc && lwc.canvas) {
-                drawVideoLayer(ctx, lwc.canvas, lwc.canvas.width, lwc.canvas.height, item, W, H, t - lvStart, lvDur);
+      if (hasPrevClipFrame && transId !== 'none' && localTime < transDur) {
+        paintBaseClip(curCtx, wc, clip, srcTime, localTime, clipDur);
+        drawClipTransition(ctx, prevBuf, curBuf, transId, localTime / transDur, W, H);
+      } else {
+        paintBaseClip(ctx, wc, clip, srcTime, localTime, clipDur);
+      }
+
+      if (clip && t + dur >= clipStart + clipDur - 1e-6) {
+        prevCtx.clearRect(0, 0, W, H);
+        prevCtx.drawImage(canvas, 0, 0, W, H);
+        hasPrevClipFrame = true;
+      }
+
+      for (const { kind, item } of orderedLayers) {
+        if (kind === 'vl') {
+          const lvStart = item.start || 0, lvDur = clipLen(item);
+          if (t < lvStart || t >= lvStart + lvDur) continue;
+          const m = item.mid ? media.get(item.mid) : null;
+          if (m && m.kind === 'image') {
+            const bm = bitmaps.get(item.mid);
+            if (bm) drawVideoLayer(ctx, bm, bm.width || bm.naturalWidth, bm.height || bm.naturalHeight, item, W, H, t - lvStart, lvDur);
+          } else if (item.mid) {
+            const sink = await pool.videoSink(item.mid);
+            if (sink) {
+              const sp = clampSpeed(item.speed || 1);
+              const lvSrcT = Math.min(item.out || 0, (item.in || 0) + (t - lvStart) * sp);
+              for await (const lwc of sink.canvasesAtTimestamps([lvSrcT])) {
+                if (lwc && lwc.canvas) drawVideoLayer(ctx, lwc.canvas, lwc.canvas.width, lwc.canvas.height, item, W, H, t - lvStart, lvDur);
+                break;
               }
-              break;
             }
           }
+        } else if (kind === 'o') {
+          if (t >= item.start && t < item.end) {
+            const bm = bitmaps.get(item.mid);
+            if (bm) drawOverlay(ctx, bm, bm.width || bm.naturalWidth, bm.height || bm.naturalHeight, item, W, H);
+          }
+        } else if (kind === 'd') {
+          if (t >= item.start && t < item.end) drawMapping(ctx, item, t, W, H, false);
+        } else if (kind === 't') {
+          if (t >= item.start && t < item.end) drawText(ctx, item, W, H, t);
         }
-      } else if (kind === 'o') {
-        if (t >= item.start && t < item.end) {
-          const bm = bitmaps.get(item.mid);
-          if (bm) drawOverlay(ctx, bm, bm.width || bm.naturalWidth, bm.height || bm.naturalHeight, item, W, H);
-        }
-      } else if (kind === 'd') {
-        if (t >= item.start && t < item.end) drawMapping(ctx, item, t, W, H, false);
-      } else if (kind === 't') {
-        if (t >= item.start && t < item.end) drawText(ctx, item, W, H, t);
+      }
+
+      // Sinkronisasi tempo real-time agar durasi MediaRecorder tepat
+      const targetWall = startWall + (i + 1) * dur * 1000;
+      const waitMs = targetWall - performance.now();
+      if (waitMs > 4) await new Promise(r => setTimeout(r, waitMs));
+
+      frame++;
+      if (frame % 5 === 0) onProgress(Math.min(0.96, 0.08 + (frame / totalFrames) * 0.88), 'Render Safari');
+    };
+
+    let i = 0;
+    for (const L of layout) {
+      const iEnd = Math.min(totalFrames, Math.ceil(L.end * fps - 1e-9));
+      const sp = clampSpeed(L.clip.speed || 1);
+      const cDur = Math.max(0.05, L.end - L.start);
+      const idx = [], ts = [];
+      for (; i < iEnd; i++) {
+        idx.push(i);
+        ts.push(Math.min(L.clip.out, L.clip.in + Math.max(0, i / fps - L.start) * sp));
+      }
+      if (!idx.length) continue;
+
+      const m = L.clip.mid ? media.get(L.clip.mid) : null;
+      if (L.clip.solid || (m && m.kind === 'image')) {
+        for (let k = 0; k < idx.length; k++) await paintAndPace(idx[k], null, L.clip, ts[k], L.start, cDur);
+        continue;
+      }
+
+      const sink = await pool.videoSink(L.clip.mid);
+      if (!sink) {
+        for (let k = 0; k < idx.length; k++) await paintAndPace(idx[k], null, L.clip, ts[k], L.start, cDur);
+        continue;
+      }
+      let n = 0;
+      for await (const wc of sink.canvasesAtTimestamps(ts)) {
+        await paintAndPace(idx[n], wc, L.clip, ts[n], L.start, cDur);
+        n++;
+      }
+      while (n < idx.length) {
+        await paintAndPace(idx[n], null, L.clip, ts[n], L.start, cDur);
+        n++;
       }
     }
+    while (i < totalFrames) { await paintAndPace(i, null, null, 0, 0, 1); i++; }
 
-    await vsrc.add(t, dur);
-    frame++;
-    if (frame % 5 === 0) onProgress(Math.min(0.85, (frame / totalFrames) * (withAudio ? 0.85 : 0.98)), 'Render video');
+    if (rec.state !== 'inactive') rec.stop();
+    await stoppedP;
+    const outMime = rec.mimeType || mime || 'video/mp4';
+    const ext = outMime.includes('webm') ? 'webm' : 'mp4';
+    onProgress(1, 'Selesai');
+    return {
+      blob: new Blob(chunks, { type: outMime }),
+      ext,
+      mime: outMime,
+      vcodec: 'Safari/MR',
+      acodec: (dest && mixedBuf) ? 'audio' : null,
+      duration: D,
+    };
+  } finally {
+    try { if (rec.state !== 'inactive') rec.stop(); } catch { /* abaikan */ }
+    try { srcNode?.stop?.(); } catch { /* abaikan */ }
+    try { tracks.forEach(t => t.stop()); } catch { /* abaikan */ }
+    try { await actx?.close?.(); } catch { /* abaikan */ }
+  }
+}
+
+export async function renderProject(p, media, opts = {}, onProgress = () => {}, signal) {
+  const W = p.w, H = p.h, fps = p.fps || 30, D = projectDuration(p), fit = p.fit || 'fit';
+  if (D <= 0) throw new Error('Timeline masih kosong');
+  const abort = () => { if (signal && signal.aborted) throw new DOMException('Dibatalkan', 'AbortError'); };
+  const pool = createPool(media, W, H);
+
+  const layout = videoLayout(p);
+  const asrc = audioSources(p).filter(s => {
+    const m = media.get(s.mid);
+    return m && m.kind !== 'image';
+  });
+
+  const bitmaps = new Map();
+  const loadImg = async (mid) => {
+    if (!mid || bitmaps.has(mid)) return;
+    const m = media.get(mid);
+    if (!m) return;
+    try { bitmaps.set(mid, await createImageBitmap(m.blob)); }
+    catch { if (m.img) bitmaps.set(mid, m.img); }
   };
 
-  let i = 0;
   try {
+    let withAudio = false;
+    for (const s of asrc) { if (await pool.audioSink(s.mid)) { withAudio = true; break; } }
+
+    for (const o of (p.o || [])) await loadImg(o.mid);
+    for (const L of layout) {
+      const c = L.clip;
+      if (!c.solid && c.mid && media.get(c.mid)?.kind === 'image') await loadImg(c.mid);
+    }
+    for (const lv of (p.vl || [])) {
+      if (lv.mid && media.get(lv.mid)?.kind === 'image') await loadImg(lv.mid);
+    }
+
+    const orderedLayers = getAllLayers(p).filter(({ kind, item }) => {
+      if (kind === 'vl') return clipLen(item) > 0;
+      if (kind === 't') return (item.end || 0) > (item.start || 0) && String(item.text || '').trim();
+      return (item.end || 0) > (item.start || 0);
+    });
+
+    // Pilih WebCodecs sesuai kebutuhan audio; bila Safari tidak mendukung AAC/WebCodecs -> otomatis fallback MediaRecorder!
+    const sel = await pickFormat(W, H, fps, opts.format, withAudio);
+    if (!sel) {
+      return await renderWithMediaRecorder(p, media, opts, onProgress, signal, {
+        W, H, fps, D, fit, pool, layout, asrc, withAudio, bitmaps, orderedLayers,
+      });
+    }
+
+    const canvas = makeDomCanvas(W, H), ctx = canvas.getContext('2d');
+    const prevBuf = makeDomCanvas(W, H), prevCtx = prevBuf.getContext('2d');
+    const curBuf = makeDomCanvas(W, H), curCtx = curBuf.getContext('2d');
+
+    const output = new Output({ format: sel.fmt, target: new BufferTarget() });
+    const vsrc = new CanvasSource(canvas, { codec: sel.v, quality: QUALITY[opts.quality] || QUALITY_HIGH });
+    output.addVideoTrack(vsrc, { frameRate: fps });
+
+    let audioOut = null;
+    if (withAudio && sel.a) {
+      audioOut = new AudioBufferSource({ codec: sel.a, quality: QUALITY_HIGH });
+      output.addAudioTrack(audioOut);
+    }
+    await output.start();
+
+    const totalFrames = Math.ceil(D * fps), dur = 1 / fps;
+    let frame = 0;
+    let hasPrevClipFrame = false;
+
+    const paintBaseClip = (targetCtx, wc, clip, srcTime, localTime, clipDuration) => {
+      targetCtx.fillStyle = '#000';
+      targetCtx.fillRect(0, 0, W, H);
+      if (clip && clip.solid) {
+        targetCtx.fillStyle = clip.color || '#000';
+        targetCtx.fillRect(0, 0, W, H);
+        applyVideoFxPost(targetCtx, clip, localTime, clipDuration, W, H);
+      } else if (wc && wc.canvas) {
+        drawVideoFrame(targetCtx, wc.canvas, wc.canvas.width, wc.canvas.height, W, H, clip, fit, srcTime, localTime, clipDuration);
+      } else if (clip && clip.mid) {
+        const bm = bitmaps.get(clip.mid);
+        if (bm) {
+          const bw = bm.width || bm.naturalWidth || 0;
+          const bh = bm.height || bm.naturalHeight || 0;
+          if (bw && bh) drawVideoFrame(targetCtx, bm, bw, bh, W, H, clip, fit, 0, localTime, clipDuration);
+        }
+      }
+    };
+
+    const paint = async (i, wc, clip, srcTime = 0, clipStart = 0, clipDur = 1) => {
+      abort();
+      const t = i / fps;
+      const localTime = Math.max(0, t - clipStart);
+      const transId = clip && clip.transition && clip.transition !== 'none' ? clip.transition : 'none';
+      const transDur = clamp((clip && clip.transitionDur) ?? 0.45, 0.1, Math.max(0.1, clipDur * 0.5));
+
+      if (hasPrevClipFrame && transId !== 'none' && localTime < transDur) {
+        paintBaseClip(curCtx, wc, clip, srcTime, localTime, clipDur);
+        drawClipTransition(ctx, prevBuf, curBuf, transId, localTime / transDur, W, H);
+      } else {
+        paintBaseClip(ctx, wc, clip, srcTime, localTime, clipDur);
+      }
+
+      if (clip && t + dur >= clipStart + clipDur - 1e-6) {
+        prevCtx.clearRect(0, 0, W, H);
+        prevCtx.drawImage(canvas, 0, 0, W, H);
+        hasPrevClipFrame = true;
+      }
+
+      for (const { kind, item } of orderedLayers) {
+        if (kind === 'vl') {
+          const lvStart = item.start || 0, lvDur = clipLen(item);
+          if (t < lvStart || t >= lvStart + lvDur) continue;
+          const m = item.mid ? media.get(item.mid) : null;
+          if (m && m.kind === 'image') {
+            const bm = bitmaps.get(item.mid);
+            if (bm) drawVideoLayer(ctx, bm, bm.width || bm.naturalWidth, bm.height || bm.naturalHeight, item, W, H, t - lvStart, lvDur);
+          } else if (item.mid) {
+            const sink = await pool.videoSink(item.mid);
+            if (sink) {
+              const sp = clampSpeed(item.speed || 1);
+              const lvSrcT = Math.min(item.out || 0, (item.in || 0) + (t - lvStart) * sp);
+              for await (const lwc of sink.canvasesAtTimestamps([lvSrcT])) {
+                if (lwc && lwc.canvas) drawVideoLayer(ctx, lwc.canvas, lwc.canvas.width, lwc.canvas.height, item, W, H, t - lvStart, lvDur);
+                break;
+              }
+            }
+          }
+        } else if (kind === 'o') {
+          if (t >= item.start && t < item.end) {
+            const bm = bitmaps.get(item.mid);
+            if (bm) drawOverlay(ctx, bm, bm.width || bm.naturalWidth, bm.height || bm.naturalHeight, item, W, H);
+          }
+        } else if (kind === 'd') {
+          if (t >= item.start && t < item.end) drawMapping(ctx, item, t, W, H, false);
+        } else if (kind === 't') {
+          if (t >= item.start && t < item.end) drawText(ctx, item, W, H, t);
+        }
+      }
+
+      await vsrc.add(t, dur);
+      frame++;
+      if (frame % 5 === 0) onProgress(Math.min(0.85, (frame / totalFrames) * (withAudio ? 0.85 : 0.98)), 'Render video');
+    };
+
+    let i = 0;
     for (const L of layout) {
       const iEnd = Math.min(totalFrames, Math.ceil(L.end * fps - 1e-9));
       const sp = clampSpeed(L.clip.speed || 1);
